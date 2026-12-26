@@ -1,0 +1,10 @@
+{
+  "model": "v5_6_ru",
+  "url": "https://models.silero.ai/models/tts/ru/v5_6_ru.pt",
+  "sha256": "04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e",
+  "bytes": 147664410,
+  "license": "CC-BY-NC-SA-4.0",
+  "repository_revision": "e382298387332f2bf461fe6eadfde99104611b0c",
+  "downloaded": "2026-11-28",
+  "usage": "Личный некоммерческий прототип; в коммерческий комплект не включать без отдельного разрешения правообладателя."
+}

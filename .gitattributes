@@ -1,0 +1,4 @@
+ecumotors/ecumotors-server-windows-x64-beta-auto-usb/wheelhouse/torch-2.7.1+cpu-cp312-cp312-win_amd64.whl filter=lfs diff=lfs merge=lfs -text
+ecumotors/ecumotors-server-windows-x64-beta-auto-usb/server/models/silero-ru/v5_6_ru.pt filter=lfs diff=lfs merge=lfs -text
+ecumotors/ecumotors-server-windows-x64-beta-auto-usb/.tools/ffmpeg/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+ecumotors/ecumotors-server-windows-x64-beta-auto-usb/.tools/ffmpeg/ffprobe.exe filter=lfs diff=lfs merge=lfs -text
