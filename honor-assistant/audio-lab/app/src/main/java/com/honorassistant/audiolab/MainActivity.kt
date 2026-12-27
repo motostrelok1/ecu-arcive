@@ -1,0 +1,232 @@
+package com.honorassistant.audiolab
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private lateinit var root: LinearLayout
+    private lateinit var state: TextView
+    private lateinit var aec: CheckBox
+    private lateinit var communication: CheckBox
+    private lateinit var lowLatency: CheckBox
+    private lateinit var start: Button
+    private lateinit var stop: Button
+    private lateinit var playback: Button
+    private lateinit var pause: Button
+    private lateinit var measure: Button
+    private lateinit var micMeter: ProgressBar
+    private lateinit var refMeter: ProgressBar
+    private lateinit var micText: TextView
+    private lateinit var refText: TextView
+    private lateinit var details: TextView
+    private lateinit var result: TextView
+    private var startPending = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            render(AudioLabService.snapshot)
+            handler.postDelayed(this, 200)
+        }
+    }
+    private val ink = Color.rgb(23,42,44)
+    private val muted = Color.rgb(77,99,101)
+    private val teal = Color.rgb(24,107,103)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(24))
+            setBackgroundColor(Color.rgb(241,245,244))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+        text(root, "Honor Audio Lab", 26, true)
+        text(root, "Проверка микрофона, вывода и системного AEC • v0.1", 14, false, muted)
+        val controls = panel()
+        state = text(controls, "Остановлено", 17, true, teal)
+        aec = check(controls, "Запросить системное AEC", true)
+        communication = check(controls, "Источник VOICE_COMMUNICATION (иначе MIC)", true)
+        lowLatency = check(controls, "Запросить LOW_LATENCY (отдельный эксперимент)", false)
+        text(controls, "Параметры вступают в силу после нового запуска. Динамик телефона; начните с низкой системной громкости.", 13, false, muted)
+        val row = row(controls)
+        start = button(row, "Старт микрофона") { startLab() }
+        stop = button(row, "Стоп") {
+            startPending = false
+            stopService(Intent(this, AudioLabService::class.java))
+        }
+        val output = panel()
+        text(output, "Тестовый сигнал", 18, true)
+        text(output, "Негромкий широкополосный шум, не речь. Микрофон не выводится на динамик.", 13, false, muted)
+        val outrow = row(output)
+        playback = button(outrow, "Воспроизвести") { command(AudioLabService.PLAY) }
+        pause = button(outrow, "Выключить звук") { command(AudioLabService.PAUSE) }
+        val meters = panel()
+        micText = text(meters, "Микрофон: — dBFS", 16, true)
+        micMeter = meter(meters)
+        refText = text(meters, "Генерируемый PCM: — dBFS", 16, true)
+        refMeter = meter(meters)
+        text(meters, "MIC — после системной обработки. REF — цифровой тестовый сигнал, не аппаратный loopback.", 12, false, muted)
+        val tests = panel()
+        text(tests, "Замер 10 секунд", 18, true)
+        measure = button(row(tests), "Начать замер") { command(AudioLabService.MEASURE) }
+        result = text(tests, "Замер не запущен", 14, true)
+        text(tests, "Для сравнения AEC off/on не меняйте громкость и положение телефона. Во время замера echo-only молчите.", 13, false, muted)
+        val telem = panel()
+        text(telem, "Диагностика", 18, true)
+        details = text(telem, "", 13, false).apply { typeface = Typeface.MONOSPACE }
+        button(row(telem), "Копировать отчёт") { copyReport() }
+        render(AudioLabService.snapshot)
+    }
+    private fun startLab() {
+        if (AudioLabService.snapshot.running || startPending) return
+        val missing = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            missing += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            missing += Manifest.permission.POST_NOTIFICATIONS
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), 10)
+            Toast.makeText(this, "Разрешите доступ, затем снова нажмите Старт", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            Toast.makeText(this, "Включите уведомления приложения в настройках Android", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(this, AudioLabService::class.java).setAction(AudioLabService.START)
+            .putExtra("aec", aec.isChecked).putExtra("communication", communication.isChecked)
+            .putExtra("lowLatency", lowLatency.isChecked)
+        startPending = true
+        try {
+            startForegroundService(intent)
+            handler.postDelayed({ startPending = false }, 3000)
+        } catch (e: Exception) {
+            startPending = false
+            Toast.makeText(this, "Ошибка запуска: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun command(action: String) {
+        if (!AudioLabService.snapshot.running) return
+        startService(Intent(this, AudioLabService::class.java).setAction(action))
+    }
+    private fun render(s: LabSnapshot) {
+        if (s.running || s.error != null) startPending = false
+        val active = s.running
+        val measuring = s.measurement?.let { !it.finished } == true && active
+        state.text = s.status
+        state.setTextColor(if (active) teal else if (s.error == null) muted else Color.rgb(166,42,39))
+        for (view in listOf(aec, communication, lowLatency, start)) view.isEnabled = !active && !startPending
+        stop.isEnabled = active || startPending
+        playback.isEnabled = active && !s.playing && !measuring
+        pause.isEnabled = active && s.playing && !measuring
+        measure.isEnabled = active && !measuring
+        micText.text = "MIC (после Android): ${db(s.micDb)} dBFS"
+        refText.text = "Тестовый PCM: ${db(s.refDb)} dBFS"
+        micMeter.progress = meterValue(s.micDb)
+        refMeter.progress = meterValue(s.refDb)
+        result.text = s.measurement?.let { m ->
+            val secs = m.collected.toDouble()/RATE
+            if (m.finished) "Готово: ${db(m.db)} dBFS за 10 с"
+            else "${"%.1f".format(Locale.US, secs)} / 10 с • ${db(m.db)} dBFS" +
+                if (!active) " (прерван)" else ""
+        } ?: "Замер не запущен"
+        details.text = diagnostic(s)
+    }
+    private fun diagnostic(s: LabSnapshot): String = listOf(
+        "Источник: " + if (s.config.communicationSource) "VOICE_COMMUNICATION" else "MIC",
+        "Запрошенный AEC: ${s.config.requestAec}",
+        "AEC: ${s.aec}",
+        "Вход: ${s.captureRoute}",
+        "Выход: ${s.playbackRoute}",
+        "PCM: 16000 Hz · mono · 16 bit / 20 ms",
+        "Режим Track: ${s.performanceMode} (запрос lowLatency=${s.config.lowLatency})",
+        "Буферы (samples): in=${s.captureBuffer}, out=${s.playbackBuffer}",
+        "Громкость связи: ${s.systemVolume}",
+        "MIC peak: ${s.micPeak} / 32768; clipping=${s.clipped}",
+        "Отсчёты: rx=${s.captureSamples}; tx=${s.playbackSamples}",
+        "Partial read/write: ${s.partialReads}/${s.partialWrites}",
+        "Underruns вывода: ${s.underruns}",
+        "Ошибка: ${s.error ?: "—"}"
+    ).joinToString("\n")
+    private fun copyReport() {
+        val s = AudioLabService.snapshot
+        val m = s.measurement
+        val report = "Honor Audio Lab 0.1.0\n${s.status}\n${diagnostic(s)}\n" +
+            "MIC=${db(s.micDb)} dBFS REF=${db(s.refDb)} dBFS\n" +
+            if (m != null) "measurement=${db(m.db)} dBFS, samples=${m.collected}/${m.target}" else "measurement=none"
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audio Lab report", report))
+        Toast.makeText(this, "Отчёт без записей звука скопирован", Toast.LENGTH_SHORT).show()
+    }
+    private fun db(v: Double) = String.format(Locale.US, "%.1f", v)
+    private fun meterValue(v: Double) = ((v.coerceIn(-60.0,0.0)+60)*100/60).toInt()
+    private fun panel(): LinearLayout {
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(221,231,229))
+            }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(12); root.addView(p, lp); return p
+    }
+    private fun row(p: LinearLayout) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        p.addView(this, LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun text(p: LinearLayout, value: String, size: Int, bold: Boolean, color: Int = ink): TextView =
+        TextView(this).apply {
+            text = value; textSize = size.toFloat(); setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            setPadding(0,dp(3),0,dp(3)); p.addView(this)
+        }
+    private fun check(p: LinearLayout, label: String, checked: Boolean) = CheckBox(this).apply {
+        text = label; isChecked = checked; setTextColor(ink); p.addView(this)
+    }
+    private fun button(p: LinearLayout, label: String, action: () -> Unit): Button = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { action() }
+        minHeight = dp(48); textSize = 14f
+        p.addView(this, LinearLayout.LayoutParams(0,-2,1f))
+    }
+    private fun meter(p: LinearLayout) = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100; p.addView(this, LinearLayout.LayoutParams(-1,dp(12)))
+    }
+    override fun onStart() {
+        super.onStart()
+        handler.post(refresh)
+    }
+    override fun onStop() {
+        // First experiment is intentionally foreground-only, including leaving/locking the screen.
+        handler.removeCallbacksAndMessages(null)
+        startPending = false
+        stopService(Intent(this, AudioLabService::class.java))
+        super.onStop()
+    }
+}

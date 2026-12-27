@@ -1,0 +1,42 @@
+name: Honor Audio Lab APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'honor-assistant/audio-lab/**'
+      - '.github/workflows/honor-audio-lab.yml'
+permissions:
+  contents: read
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: honor-assistant/audio-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and debug APK
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: APK checksum
+        run: |
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: honor-audio-lab-debug
+          path: |
+            honor-assistant/audio-lab/app/build/outputs/apk/debug/app-debug.apk
+            honor-assistant/audio-lab/app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
