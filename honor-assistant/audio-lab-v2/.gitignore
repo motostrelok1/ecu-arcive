@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+*.apk
+*.jks
+
+app/src/main/assets/test_voice.wav
+artifacts/
+__pycache__/

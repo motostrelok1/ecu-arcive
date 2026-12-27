@@ -20,7 +20,8 @@
 | Документ | Содержание |
 |---|---|
 | [Архитектура](docs/ARCHITECTURE.md) | Контур, маршрутизация и границы автономности |
-| [Android Audio Lab](audio-lab/README.md) | Отдельный тестовый прототип PCM/AEC, сборка APK и инструкция испытаний |
+| [Android Audio Lab 0.1](audio-lab/README.md) | Отдельный тестовый прототип PCM/AEC с шумом, сборка APK и инструкция испытаний |
+| [Android Audio Lab 0.2](audio-lab-v2/README.md) | Речевой тест, явная запись WAV, локальная проверка GigaAM; отдельная установка |
 | [Аудиотракт: исследование TAKT Speaker и Honor Audio Engine](docs/AUDIO_ENGINE.md) | Full-duplex, AEC3, VAD/EOU, KWS, минимальная задержка и план аппаратных тестов |
 | [Установка](docs/SETUP.md) | WSL, NDK, Termux, SSH, модели и запуск |
 | [Текущее состояние и замеры](docs/STATUS.md) | Реальные испытания, версии, ограничения |
