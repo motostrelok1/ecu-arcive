@@ -171,3 +171,7 @@ Honor 50, Audio Lab 0.3.1, VOICE_COMMUNICATION, встроенные mic/speaker
 ### Новые требования — 28.12.2026
 
 Календарь/дела, персональный органайзер, управление экранами и аудиоустройствами, удалённые голосовые клиенты; [ORGANIZER.md](ORGANIZER.md), [MULTI_DEVICE.md](MULTI_DEVICE.md), этапы 12g–12i и 14a–14c. Дополнительно пользователь спросил об определении говорящих; [RECORDING_AND_DELIVERY.md](RECORDING_AND_DELIVERY.md) и этап 12d.1: локальная диаризация Sherpa-ONNX + GigaAM, образец Sherpa Transcript, ручное именование и коррекция, опциональные профили при согласии. Изучена документация и исходные референсы, совместимость периферии и качество на Honor не проверены. Функции запланированы.
+
+
+### Дополнения плана — 28.12.2026
+Запланированы: [Scheduler](SCHEDULER.md) 10a (полный CRUD именованных будильников, таймеров и напоминаний, повторения); [Device Control](DEVICE_CONTROL.md) 12.1 (громкость/яркость); [iOS sync](IOS_SYNC.md) 12g.1 (календарь и Apple Reminders); [MailReader и Morning Briefing](MORNING_BRIEFING.md) 12j/k (почта, дата/день, погода, валюты/динамика, ценные бумаги, планы, отпуск, праздники, дни рождения). Изучены публичные API и GitHub-аналоги Termux:API, Fossify Clock, Alarmpro, DAVx5, Nextcloud Tasks, TaskDav и EventKit sample. Нового кода нет, разрешения/аккаунты/устройства ещё не настроены; аналоги не перенесены и не проверены на Honor. Следующий практический этап без изменений: VAD/EOU (Audio Lab 0.4).

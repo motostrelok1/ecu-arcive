@@ -14,12 +14,16 @@
 - Время ряда городов локально; озвучивание Android TTS.
 - Вариант v4: цикл «Enter — сказать — ответ», экономный v4_lite проверен текстовыми запросами.
 - Audio Lab 0.2 на Honor: пять речевых сценариев дали ожидаемые результаты; при двойной речи на 8/10 GigaAM распознал фразу пользователя без слов динамика. ASR на 10-секундных WAV 440–499 мс, не end-to-end latency. [Наблюдения и ограничения](docs/STATUS.md#аппаратные-испытания-audio-lab-020--28122026).
-- Следующий этап: выбор качественного локального TTS, затем интеграция PCM, повтор системного AEC, VAD/EOU, KWS + GigaAM и локальное перебивание (barge-in). WebRTC AEC3 — резерв при недостаточности системного AEC.
+- Audio Lab 0.3.1: Supertonic 3 INT8 (SID 7) предварительно прошёл gate TTS, ручной stop и AEC echo-only/double-talk. Следующий этап: VAD/EOU, затем KWS + GigaAM, память/поиск бесед и локальный barge-in. WebRTC AEC3 — резерв при недостаточности системного AEC.
 
 ## Навигация
 
 | Документ | Содержание |
 |---|---|
+| [DEVICE_CONTROL.md](docs/DEVICE_CONTROL.md) | Голосовое управление громкостью и яркостью Honor |
+| [SCHEDULER.md](docs/SCHEDULER.md) | Будильники, таймеры и напоминания, CRUD/повторы |
+| [IOS_SYNC.md](docs/IOS_SYNC.md) | iPhone, Calendar, Apple Reminders, двусторонняя синхронизация |
+| [MORNING_BRIEFING.md](docs/MORNING_BRIEFING.md) | Утренняя сводка, курсы, акции, почта, планы |
 | [ORGANIZER.md](docs/ORGANIZER.md) | Календарь, задачи, напоминания, CRM и протоколы совещаний |
 | [MULTI_DEVICE.md](docs/MULTI_DEVICE.md) | Web Dashboard, телевизоры, проекторы, наушники, клиенты-спутники и маршрутизация |
 | [RECORDING_AND_DELIVERY.md](docs/RECORDING_AND_DELIVERY.md) | Режим диктофона, транскрибация, модуль почты и мессенджеры |
