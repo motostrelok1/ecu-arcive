@@ -24,6 +24,7 @@
 | [SCHEDULER.md](docs/SCHEDULER.md) | Будильники, таймеры и напоминания, CRUD/повторы |
 | [IOS_SYNC.md](docs/IOS_SYNC.md) | iPhone, Calendar, Apple Reminders, двусторонняя синхронизация |
 | [MORNING_BRIEFING.md](docs/MORNING_BRIEFING.md) | Утренняя сводка, курсы, акции, почта, планы |
+| [Audio Lab 0.4.0](audio-lab-v4/README.md) | Эксперимент ручного VAD/EOU, экспорт фразы и локальный ASR-тест |
 | [ORGANIZER.md](docs/ORGANIZER.md) | Календарь, задачи, напоминания, CRM и протоколы совещаний |
 | [MULTI_DEVICE.md](docs/MULTI_DEVICE.md) | Web Dashboard, телевизоры, проекторы, наушники, клиенты-спутники и маршрутизация |
 | [RECORDING_AND_DELIVERY.md](docs/RECORDING_AND_DELIVERY.md) | Режим диктофона, транскрибация, модуль почты и мессенджеры |
