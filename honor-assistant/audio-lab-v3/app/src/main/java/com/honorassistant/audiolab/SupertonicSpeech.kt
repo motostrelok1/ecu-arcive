@@ -23,6 +23,10 @@ internal class SpeechRun(val sid: Int, val speed: Float, val phrases: List<Strin
     val stopRequest = AtomicLong(-1)
     val flushed = AtomicLong(-1)
     @Volatile var loadMs = -1L
+    @Volatile var modelCached = false
+    @Volatile var modelRate = 0
+    @Volatile var modelSpeakers = 0
+    @Volatile var audioRate = 0
     @Volatile var synthMs = 0L
     @Volatile var generatedSamples = 0L
     @Volatile var generated = 0
@@ -65,7 +69,8 @@ internal class SpeechRun(val sid: Int, val speed: Float, val phrases: List<Strin
         return listOf(
             "SID=$sid; speed=$speed; phrases=$generated/${phrases.size}",
             "TTS: " + (error?.let { "ошибка: $it" } ?: if (cancelled.get()) "отменено" else if (ended) "завершено" else if (done) "воспроизведение" else "синтез/подготовка"),
-            "MODEL_INIT=${ms(loadMs)}; CALLBACK_FIRST=${ms(firstCallback.get())}",
+            "MODEL_INIT=${ms(loadMs)}; MODEL_CACHED=$modelCached; CALLBACK_FIRST=${ms(firstCallback.get())}",
+            "MODEL_RATE=$modelRate; MODEL_SPEAKERS=$modelSpeakers; AUDIO_RATE=$audioRate; TRACK_RATE=$RATE",
             "PCM_FIRST=${ms(firstReady.get())}; TRACK_FIRST_WRITE=${ms(firstWrite.get())}",
             "SYNTH_MS=$synthMs; AUDIO_S=${String.format(Locale.US, "%.2f", duration)}; RTF=$rtf",
             "OVERLAP_PHRASES=$overlapping; GAP_MS=${gapSamples*1000/RATE}",
@@ -85,9 +90,13 @@ internal class SupertonicSpeech(private val assets: AssetManager) {
             try {
                 if (run.cancelled.get()) return@execute
                 val loadStart = System.nanoTime()
+                run.modelCached = model != null
                 val tts = model ?: open().also { model = it }
                 run.loadMs = (System.nanoTime()-loadStart)/1_000_000
-                check(tts.numSpeakers() == 10 && tts.sampleRate() == 24000) { "Unexpected Supertonic model" }
+                run.modelSpeakers = tts.numSpeakers()
+                run.modelRate = tts.sampleRate()
+                check(run.sid in 0 until run.modelSpeakers) { "SID ${run.sid} недоступен; MODEL_SPEAKERS=${run.modelSpeakers}; MODEL_RATE=${run.modelRate}" }
+                check(run.modelRate in 8000..96000) { "Неподдерживаемая частота: MODEL_RATE=${run.modelRate}; MODEL_SPEAKERS=${run.modelSpeakers}" }
                 for (phrase in run.phrases) {
                     if (run.cancelled.get()) break
                     val hadPrevious = run.generated > 0
@@ -99,6 +108,9 @@ internal class SupertonicSpeech(private val assets: AssetManager) {
                     }
                     if (run.cancelled.get()) break
                     if (hadPrevious && run.playingAudio) run.overlapping++
+                    run.audioRate = audio.sampleRate
+                    check(audio.sampleRate in 8000..96000) { "Неподдерживаемая AUDIO_RATE=${audio.sampleRate}; MODEL_RATE=${run.modelRate}" }
+                    check(audio.samples.isNotEmpty()) { "TTS вернул пустое аудио; SID=${run.sid}; AUDIO_RATE=${run.audioRate}" }
                     val pcm = speechPcm(audio.samples, audio.sampleRate)
                     check(pcm.isNotEmpty() && pcm.size <= 30*RATE) { "Unexpected phrase duration" }
                     run.synthMs += (System.nanoTime()-started)/1_000_000

@@ -6,11 +6,11 @@ android {
     namespace = "com.honorassistant.audiolab"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.honorassistant.audiolab.v3"
+        applicationId = "com.honorassistant.audiolab.v31"
         minSdk = 31
         targetSdk = 33
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     androidResources { noCompress += listOf("onnx", "bin") }

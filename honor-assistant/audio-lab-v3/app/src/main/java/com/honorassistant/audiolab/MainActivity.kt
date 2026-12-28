@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         text(root, "Honor Audio Lab", 26, true)
-        text(root, "Речь, микрофон и системный AEC • v0.3", 14, false, muted)
+        text(root, "Речь, микрофон и системный AEC • v0.3.1", 14, false, muted)
         val controls = panel()
         state = text(controls, "Остановлено", 17, true, teal)
         aec = check(controls, "Запросить системное AEC", true)
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
     private fun copyReport() {
         val s = AudioLabService.snapshot
         val m = s.measurement
-        val report = "Honor Audio Lab 0.3.0\n${s.status}\n${diagnostic(s)}\n" +
+        val report = "Honor Audio Lab 0.3.1\n${s.status}\n${diagnostic(s)}\n" +
             "MIC=${db(s.micDb)} dBFS REF=${db(s.refDb)} dBFS\n" +
             if (m != null) "measurement=${db(m.db)} dBFS, samples=${m.collected}/${m.target}" else "measurement=none"
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audio Lab report", report))
