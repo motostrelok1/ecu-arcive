@@ -20,6 +20,7 @@
 
 | Документ | Содержание |
 |---|---|
+| [RECORDING_AND_DELIVERY.md](docs/RECORDING_AND_DELIVERY.md) | Режим диктофона, транскрибация, модуль почты и мессенджеры |
 | [APP_CONTROL.md](docs/APP_CONTROL.md) | Управление Android-приложениями: Intent, карты, медиасессии и резервная UI-автоматизация |
 | [DIALOG_MEMORY_RESEARCH.md](docs/DIALOG_MEMORY_RESEARCH.md) | Open-source аналоги: Android/Room/FTS5, изоляция, поиск и резюмирование бесед |
 | [DIALOG_MEMORY.md](docs/DIALOG_MEMORY.md) | Требования к памяти диалога, именованным беседам, поиску, краткому пересказу и возобновлению прерванных ответов |
