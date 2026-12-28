@@ -20,6 +20,7 @@
 
 | Документ | Содержание |
 |---|---|
+| [DIALOG_MEMORY_RESEARCH.md](docs/DIALOG_MEMORY_RESEARCH.md) | Open-source аналоги: Android/Room/FTS5, изоляция, поиск и резюмирование бесед |
 | [DIALOG_MEMORY.md](docs/DIALOG_MEMORY.md) | Требования к памяти диалога, именованным беседам, поиску, краткому пересказу и возобновлению прерванных ответов |
 | [Архитектура](docs/ARCHITECTURE.md) | Контур, маршрутизация и границы автономности |
 | [Android Audio Lab 0.1](audio-lab/README.md) | Отдельный тестовый прототип PCM/AEC с шумом, сборка APK и инструкция испытаний |
