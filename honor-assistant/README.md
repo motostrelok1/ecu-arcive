@@ -20,6 +20,8 @@
 
 | Документ | Содержание |
 |---|---|
+| [ORGANIZER.md](docs/ORGANIZER.md) | Календарь, задачи, напоминания, CRM и протоколы совещаний |
+| [MULTI_DEVICE.md](docs/MULTI_DEVICE.md) | Web Dashboard, телевизоры, проекторы, наушники, клиенты-спутники и маршрутизация |
 | [RECORDING_AND_DELIVERY.md](docs/RECORDING_AND_DELIVERY.md) | Режим диктофона, транскрибация, модуль почты и мессенджеры |
 | [APP_CONTROL.md](docs/APP_CONTROL.md) | Управление Android-приложениями: Intent, карты, медиасессии и резервная UI-автоматизация |
 | [DIALOG_MEMORY_RESEARCH.md](docs/DIALOG_MEMORY_RESEARCH.md) | Open-source аналоги: Android/Room/FTS5, изоляция, поиск и резюмирование бесед |
