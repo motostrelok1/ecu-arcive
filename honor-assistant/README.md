@@ -24,6 +24,7 @@
 | [SCHEDULER.md](docs/SCHEDULER.md) | Будильники, таймеры и напоминания, CRUD/повторы |
 | [IOS_SYNC.md](docs/IOS_SYNC.md) | iPhone, Calendar, Apple Reminders, двусторонняя синхронизация |
 | [MORNING_BRIEFING.md](docs/MORNING_BRIEFING.md) | Утренняя сводка, курсы, акции, почта, планы |
+| [Audio Lab 0.5.1](audio-lab-v51/README.md) | Оригинальные сигналы активации и завершения захвата; аппаратный тест ожидается |
 | [Audio Lab 0.5.0](audio-lab-v5/README.md) | Эксперимент локального wake-word; CI успешен, 5 имён в лексиконе; аппаратная проверка ожидается |
 | [KWS research](docs/KWS_RESEARCH.md) | Выбор кандидатов и критерии испытаний русского wake-word |
 | [Audio Lab 0.4.1](audio-lab-v41/README.md) | Настраиваемые EOU, чувствительность, отклонение коротких звуков, pre-roll |
