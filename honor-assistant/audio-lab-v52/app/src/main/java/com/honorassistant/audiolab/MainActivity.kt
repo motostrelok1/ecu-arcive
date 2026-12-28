@@ -1,0 +1,437 @@
+package com.honorassistant.audiolab
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.AdapterView
+import android.view.View
+import android.text.InputFilter
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private lateinit var root: LinearLayout
+    private lateinit var state: TextView
+    private lateinit var aec: CheckBox
+    private lateinit var communication: CheckBox
+    private lateinit var lowLatency: CheckBox
+    private lateinit var start: Button
+    private lateinit var stop: Button
+    private lateinit var playback: Button
+    private lateinit var pause: Button
+    private lateinit var voice: Button
+    private lateinit var speak: Button
+    private lateinit var stopSpeech: Button
+    private lateinit var speechText: EditText
+    private lateinit var speaker: Spinner
+    private lateinit var speed: Spinner
+    private lateinit var ttsDetails: TextView
+    private val speeds = floatArrayOf(.7f, .85f, 1f, 1.15f, 1.3f, 1.5f)
+    private lateinit var capture: Button
+    private lateinit var export: Button
+    private lateinit var sampleText: TextView
+    private lateinit var measure: Button
+    private lateinit var wakeName: Spinner
+    private lateinit var cueLevel: Spinner
+    private val cueLevels = intArrayOf(12, 16, 23, 32)
+    private lateinit var wakeArm: Button
+    private lateinit var wakeCancel: Button
+    private lateinit var wakeText: TextView
+    private lateinit var vadArm: Button
+    private lateinit var vadCancel: Button
+    private lateinit var vadExport: Button
+    private lateinit var vadText: TextView
+    private lateinit var vadMargin: Spinner
+    private lateinit var vadEou: Spinner
+    private val eouOptions = intArrayOf(500, 800, 1200, 2000)
+    private val margins = intArrayOf(6, 10, 14)
+    private lateinit var micMeter: ProgressBar
+    private lateinit var refMeter: ProgressBar
+    private lateinit var micText: TextView
+    private lateinit var refText: TextView
+    private lateinit var details: TextView
+    private lateinit var result: TextView
+    private var startPending = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            render(AudioLabService.snapshot)
+            handler.postDelayed(this, 200)
+        }
+    }
+    private val ink = Color.rgb(23,42,44)
+    private val muted = Color.rgb(77,99,101)
+    private val teal = Color.rgb(24,107,103)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(24))
+            setBackgroundColor(Color.rgb(241,245,244))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+        text(root, "Honor Audio Lab", 26, true)
+        text(root, "Речь, микрофон и системный AEC • v0.5.2", 14, false, muted)
+        val controls = panel()
+        state = text(controls, "Остановлено", 17, true, teal)
+        aec = check(controls, "Запросить системное AEC", true)
+        communication = check(controls, "Источник VOICE_COMMUNICATION (иначе MIC)", true)
+        lowLatency = check(controls, "Запросить LOW_LATENCY (отдельный эксперимент)", false)
+        text(controls, "Параметры вступают в силу после нового запуска. Динамик телефона; начните с низкой системной громкости.", 13, false, muted)
+        val row = row(controls)
+        start = button(row, "Старт микрофона") { startLab() }
+        stop = button(row, "Стоп") {
+            startPending = false
+            stopService(Intent(this, AudioLabService::class.java))
+        }
+        val vadPanel = panel()
+        text(vadPanel, "VAD / конец фразы", 18, true)
+        text(vadPanel, "Один ручной тест. После «Начать VAD» молчите до «ГОВОРИТЕ» (калибровка 0,5 с), затем произнесите фразу и замолчите. Сохраните WAV только по кнопке.", 13, false, muted)
+        vadMargin = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Высокая (+6 дБ, минимум −62 dBFS)", "Обычная (+10 дБ, минимум −56 dBFS)", "Низкая (+14 дБ, минимум −50 dBFS)"))
+            vadPanel.addView(this, LinearLayout.LayoutParams(-1,-2))
+            setSelection(1)
+        }
+        text(vadPanel, "Пауза завершения фразы", 14, true)
+        vadEou = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Быстрая — 500 мс", "Обычная — 800 мс", "Комфортная — 1200 мс", "Длинная — 2000 мс"))
+            vadPanel.addView(this, LinearLayout.LayoutParams(-1,-2))
+            setSelection(2)
+        }
+        val wakePanel = panel()
+        text(wakePanel, "Активационная фраза • Vosk", 18, true)
+        text(wakePanel, "Выберите фразу и начните KWS (60 с). После «СЛУШАЮ ФРАЗУ» произнесите только выбранную фразу. Полный словарь Vosk, совпадение всех слов. После короткого первого сигнала и статуса «ГОВОРИТЕ» скажите вопрос; второй сигнал означает завершение захвата. До активации WAV не создаётся. Во время вывода звука KWS на паузе.", 13, false, muted)
+        wakeName = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, WakeDetector.names)
+            wakePanel.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        val wakePrefs = getSharedPreferences("wake_settings", MODE_PRIVATE)
+        text(wakePanel, "Громкость сигналов START и END", 14, true)
+        cueLevel = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Тихая — 12%", "Как в 0.5.1 — 16%", "Обычная — 23%", "Громче — 32%"))
+            wakePanel.addView(this, LinearLayout.LayoutParams(-1, -2))
+            setSelection(wakePrefs.getInt("cueLevelIndex", 2).coerceIn(0, cueLevels.lastIndex))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    wakePrefs.edit().putInt("cueLevelIndex", position).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        text(wakePanel, "Отдельно от системной громкости и голоса. Уровень применяется при следующем KWS.", 12, false, muted)
+        val wakeRow = row(wakePanel)
+        wakeArm = button(wakeRow, "Начать KWS") {
+            if (AudioLabService.snapshot.running) startService(
+                Intent(this, AudioLabService::class.java).setAction(AudioLabService.WAKE_ARM)
+                    .putExtra("name", WakeDetector.names[wakeName.selectedItemPosition])
+                    .putExtra("cuePercent", cueLevels[cueLevel.selectedItemPosition])
+                    .putExtra("margin", margins[vadMargin.selectedItemPosition])
+                    .putExtra("eouMs", eouOptions[vadEou.selectedItemPosition]))
+        }
+        wakeCancel = button(wakeRow, "Стоп KWS") { command(AudioLabService.WAKE_CANCEL) }
+        wakeText = text(wakePanel, "KWS не запущен", 13, true).apply { typeface = Typeface.MONOSPACE }
+        val vadRow = row(vadPanel)
+        vadArm = button(vadRow, "Начать VAD") {
+            if (AudioLabService.snapshot.running) startService(
+                Intent(this, AudioLabService::class.java).setAction(AudioLabService.VAD_ARM)
+                    .putExtra("margin", margins[vadMargin.selectedItemPosition])
+                    .putExtra("eouMs", eouOptions[vadEou.selectedItemPosition]))
+        }
+        vadCancel = button(vadRow, "Отмена VAD") { command(AudioLabService.VAD_CANCEL) }
+        vadExport = button(row(vadPanel), "Сохранить фразу WAV") { command(AudioLabService.VAD_EXPORT) }
+        vadText = text(vadPanel, "Не запущено", 13, true).apply { typeface = Typeface.MONOSPACE }
+        val output = panel()
+        text(output, "Тестовый сигнал", 18, true)
+        text(output, "Шум или фиксированная речевая запись. Микрофон не выводится на динамик. Начните с низкой громкости.", 13, false, muted)
+        val outrow = row(output)
+        playback = button(outrow, "Шум") { command(AudioLabService.PLAY) }
+        voice = button(outrow, "Речь") { command(AudioLabService.PLAY_VOICE) }
+        pause = button(row(output), "Выключить звук") { command(AudioLabService.PAUSE) }
+        val ttsPanel = panel()
+        text(ttsPanel, "Supertonic 3 • локальная речь", 18, true)
+        val prefs = getSharedPreferences("speech", MODE_PRIVATE)
+        text(ttsPanel, "Голос (ID)", 14, true)
+        speaker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                (0..9).map { "ID $it" })
+            ttsPanel.addView(this, LinearLayout.LayoutParams(-1, -2))
+            setSelection(prefs.getInt("sid", 7).coerceIn(0, 9))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("sid", position).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        text(ttsPanel, "Скорость", 14, true)
+        speed = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                speeds.map { "$it×" })
+            ttsPanel.addView(this, LinearLayout.LayoutParams(-1, -2))
+            setSelection(prefs.getInt("speed", 2).coerceIn(0, speeds.lastIndex))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("speed", position).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        speechText = EditText(this).apply {
+            setText("Сегодня хороший день. Сейчас проверю и сообщу тебе результат. " +
+                "Я продолжаю говорить, пока ты задаёшь новый вопрос. " +
+                "Мы проверяем локальный синтез речи и одновременное прослушивание микрофона.")
+            filters = arrayOf(InputFilter.LengthFilter(1000))
+            minLines = 4
+            gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            ttsPanel.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        val ttsRow = row(ttsPanel)
+        speak = button(ttsRow, "Синтез + речь") {
+            if (AudioLabService.snapshot.running && speechText.text.isNotBlank()) {
+                startService(Intent(this, AudioLabService::class.java).setAction(AudioLabService.SPEAK)
+                    .putExtra("text", speechText.text.toString())
+                    .putExtra("sid", speaker.selectedItemPosition)
+                    .putExtra("speed", speeds[speed.selectedItemPosition]))
+            }
+        }
+        stopSpeech = button(ttsRow, "Стоп речи") { command(AudioLabService.STOP_SPEECH) }
+        ttsDetails = text(ttsPanel, "Синтез не запущен", 13, false).apply { typeface = Typeface.MONOSPACE }
+        text(ttsPanel, "Первый запуск включает загрузку модели. TRACK_FIRST_WRITE — первый принятый PCM, не акустическая задержка. Стоп речи прерывает незавершённый замер.", 12, false, muted)
+        val meters = panel()
+        micText = text(meters, "Микрофон: — dBFS", 16, true)
+        micMeter = meter(meters)
+        refText = text(meters, "Генерируемый PCM: — dBFS", 16, true)
+        refMeter = meter(meters)
+        text(meters, "MIC — после системной обработки. REF — цифровой тестовый сигнал, не аппаратный loopback.", 12, false, muted)
+        val tests = panel()
+        text(tests, "Замер 10 секунд", 18, true)
+        measure = button(row(tests), "Начать замер") { command(AudioLabService.MEASURE) }
+        result = text(tests, "Замер не запущен", 14, true)
+        text(tests, "Для сравнения AEC off/on не меняйте громкость и положение телефона. Во время замера echo-only молчите.", 13, false, muted)
+        val speech = panel()
+        text(speech, "Запись для GigaAM", 18, true)
+        text(speech, "Записывается PCM микрофона после Android AEC. 10 с в памяти; WAV в Download/HonorAudioLab только по кнопке. Стоп удаляет несохранённую запись. Не меняйте громкость во время теста.", 13, false, muted)
+        capture = button(row(speech), "Записать 10 с") { command(AudioLabService.CAPTURE) }
+        export = button(row(speech), "Сохранить WAV") { command(AudioLabService.EXPORT) }
+        sampleText = text(speech, "Запись не начата", 14, true)
+        val telem = panel()
+        text(telem, "Диагностика", 18, true)
+        details = text(telem, "", 13, false).apply { typeface = Typeface.MONOSPACE }
+        button(row(telem), "Копировать отчёт") { copyReport() }
+        render(AudioLabService.snapshot)
+    }
+    private fun startLab() {
+        if (AudioLabService.snapshot.running || startPending) return
+        val missing = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            missing += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            missing += Manifest.permission.POST_NOTIFICATIONS
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), 10)
+            Toast.makeText(this, "Разрешите доступ, затем снова нажмите Старт", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            Toast.makeText(this, "Включите уведомления приложения в настройках Android", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(this, AudioLabService::class.java).setAction(AudioLabService.START)
+            .putExtra("aec", aec.isChecked).putExtra("communication", communication.isChecked)
+            .putExtra("lowLatency", lowLatency.isChecked)
+        startPending = true
+        try {
+            startForegroundService(intent)
+            handler.postDelayed({ startPending = false }, 3000)
+        } catch (e: Exception) {
+            startPending = false
+            Toast.makeText(this, "Ошибка запуска: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun command(action: String) {
+        if (!AudioLabService.snapshot.running) return
+        startService(Intent(this, AudioLabService::class.java).setAction(action))
+    }
+    private fun render(s: LabSnapshot) {
+        if (s.running || s.error != null) startPending = false
+        val active = s.running
+        val measuring = s.measurement?.let { !it.finished } == true && active
+        val recording = s.sample?.let { !it.finished } == true && active
+        val busy = measuring || recording || s.exporting || s.vadActive || s.cueBusy
+        state.text = if (active && s.wakeActive) "МИКРОФОН ВКЛЮЧЁН • ТЕСТ KWS" else if (active && s.vadActive) "МИКРОФОН ВКЛЮЧЁН • ТЕСТ VAD" else if (recording) "МИКРОФОН ВКЛЮЧЁН • ЗАПИСЬ WAV В ПАМЯТИ" else s.status
+        state.setTextColor(if (active) teal else if (s.error == null) muted else Color.rgb(166,42,39))
+        for (view in listOf(aec, communication, lowLatency, start)) view.isEnabled = !active && !startPending
+        stop.isEnabled = active || startPending
+        playback.isEnabled = active && !s.playing && !busy && !s.speechPending
+        voice.isEnabled = active && !s.playing && !busy && !s.speechPending
+        pause.isEnabled = active && s.playing && !busy && !s.speechPending
+        speak.isEnabled = active && !s.playing && !busy && !s.speechPending
+        stopSpeech.isEnabled = active && s.speechPending
+        speaker.isEnabled = !s.speechPending
+        speed.isEnabled = !s.speechPending
+        speechText.isEnabled = !s.speechPending
+        ttsDetails.text = s.speech.ifBlank { "Синтез не запущен" }
+        measure.isEnabled = active && !s.wakeActive && !busy && (!s.speechPending || s.playing)
+        capture.isEnabled = active && !s.wakeActive && !busy && (!s.speechPending || s.playing)
+        export.isEnabled = active && !s.wakeActive && !busy && s.sample?.finished == true
+        vadArm.isEnabled = active && !s.wakeActive && !busy && (!s.speechPending || s.playing)
+        vadCancel.isEnabled = active && (s.vadActive || s.vadExportable || s.cueBusy) && !s.exporting
+        vadExport.isEnabled = active && !s.wakeActive && !busy && s.vadExportable
+        vadMargin.isEnabled = !s.vadActive && !s.wakeActive
+        vadEou.isEnabled = !s.vadActive && !s.wakeActive
+        wakeName.isEnabled = !s.wakeActive && !s.vadActive && !s.cueBusy
+        cueLevel.isEnabled = !s.wakeActive && !s.vadActive && !s.cueBusy
+        wakeArm.isEnabled = active && !busy && !s.wakeActive
+        wakeCancel.isEnabled = active && s.wakeActive
+        val wakeLabel = when (s.wakeState) {
+            "LOADING" -> "Загрузка модели"
+            "LISTENING" -> "СЛУШАЮ ФРАЗУ"
+            "PAUSED" -> "Пауза KWS: воспроизводится звук"
+            "HIT_PENDING", "DETECTED" -> if (s.cueBusy && !s.vadExportable && !s.vadActive)
+                "Фраза подтверждена — дождитесь сигнала и ГОВОРИТЕ" else "Фраза подтверждена"
+            "TIMEOUT" -> "Время ожидания истекло"
+            "CANCELLED" -> "KWS отменён"
+            "ERROR" -> "Ошибка KWS"
+            else -> "KWS не запущен"
+        }
+        wakeText.text = wakeLabel + "\n" + s.wakeReport + "\n" + s.cueReport
+        val vadLabel = when (s.vadState) {
+            "CALIBRATING" -> "Калибровка — молчите"
+            "WAITING" -> "ГОВОРИТЕ"
+            "CANDIDATE" -> "Проверяем звук — продолжайте говорить"
+            "RECORDING" -> "Речь — замолчите для завершения"
+            "DONE" -> "Фраза готова — можно сохранить WAV"
+            "LIMIT" -> "Лимит 25 с — фраза обрезана"
+            "TIMEOUT" -> "Нет речи — повторите тест"
+            "CANCELLED" -> "Отменено"
+            else -> "VAD не запущен"
+        }
+        vadText.text = vadLabel + "\n" + s.vadReport +
+            if (s.exportStatus.isBlank()) "" else "\n${s.exportStatus}"
+        val rec = s.sample
+        sampleText.text = (if (rec == null) "Запись не начата" else
+            "${if (rec.finished) "Готово" else "Запись…"}: ${rec.collected}/${rec.target} • ${db(rec.db)} dBFS\n" +
+            "Вывод: ${rec.mode} • громкость: ${rec.volume}") +
+            if (s.exportStatus.isBlank()) "" else "\n${s.exportStatus}"
+        micText.text = "MIC (после Android): ${db(s.micDb)} dBFS"
+        refText.text = "Тестовый PCM: ${db(s.refDb)} dBFS"
+        micMeter.progress = meterValue(s.micDb)
+        refMeter.progress = meterValue(s.refDb)
+        result.text = s.measurement?.let { m ->
+            val secs = m.collected.toDouble()/RATE
+            if (m.finished) "Готово: ${db(m.db)} dBFS за 10 с"
+            else "${"%.1f".format(Locale.US, secs)} / 10 с • ${db(m.db)} dBFS" +
+                if (!active) " (прерван)" else ""
+        } ?: "Замер не запущен"
+        details.text = diagnostic(s)
+    }
+    private fun diagnostic(s: LabSnapshot): String = listOf(
+        "Источник: " + if (s.config.communicationSource) "VOICE_COMMUNICATION" else "MIC",
+        "Запрошенный AEC: ${s.config.requestAec}",
+        "AEC: ${s.aec}",
+        "Вход: ${s.captureRoute}",
+        "Выход: ${s.playbackRoute}",
+        "PCM: 16000 Hz · mono · 16 bit / 20 ms",
+        "Режим Track: ${s.performanceMode} (запрос lowLatency=${s.config.lowLatency})",
+        "Буферы (samples): in=${s.captureBuffer}, out=${s.playbackBuffer}",
+        "Громкость связи: ${s.systemVolume}",
+        "MIC peak: ${s.micPeak} / 32768; clipping=${s.clipped}",
+        "Отсчёты: rx=${s.captureSamples}; tx=${s.playbackSamples}",
+        "Partial read/write: ${s.partialReads}/${s.partialWrites}",
+        "Underruns вывода: ${s.underruns}",
+        "Тип воспроизведения: ${s.playbackKind}",
+        "Запись: ${s.sample?.let { "${it.collected}/${it.target}; RMS=${db(it.db)} dBFS; ${it.mode}; volume=${it.volume}" } ?: "—"}",
+        "Экспорт: ${s.exportStatus.ifBlank { "—" }}",
+        "Ошибка: ${s.error ?: "—"}",
+        s.speech.ifBlank { "TTS: —" },
+        s.vadReport.ifBlank { "VAD=IDLE" },
+        s.wakeReport.ifBlank { "KWS=IDLE" },
+        s.cueReport.ifBlank { "CUE: —" }
+    ).joinToString("\n")
+    private fun copyReport() {
+        val s = AudioLabService.snapshot
+        val m = s.measurement
+        val report = "Honor Audio Lab 0.5.2\n${s.status}\n${diagnostic(s)}\n" +
+            "MIC=${db(s.micDb)} dBFS REF=${db(s.refDb)} dBFS\n" +
+            if (m != null) "measurement=${db(m.db)} dBFS, samples=${m.collected}/${m.target}" else "measurement=none"
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audio Lab report", report))
+        Toast.makeText(this, "Отчёт без записей звука скопирован", Toast.LENGTH_SHORT).show()
+    }
+    private fun db(v: Double) = String.format(Locale.US, "%.1f", v)
+    private fun meterValue(v: Double) = ((v.coerceIn(-60.0,0.0)+60)*100/60).toInt()
+    private fun panel(): LinearLayout {
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(221,231,229))
+            }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(12); root.addView(p, lp); return p
+    }
+    private fun row(p: LinearLayout) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        p.addView(this, LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun text(p: LinearLayout, value: String, size: Int, bold: Boolean, color: Int = ink): TextView =
+        TextView(this).apply {
+            text = value; textSize = size.toFloat(); setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            setPadding(0,dp(3),0,dp(3)); p.addView(this)
+        }
+    private fun check(p: LinearLayout, label: String, checked: Boolean) = CheckBox(this).apply {
+        text = label; isChecked = checked; setTextColor(ink); p.addView(this)
+    }
+    private fun button(p: LinearLayout, label: String, action: () -> Unit): Button = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { action() }
+        minHeight = dp(48); textSize = 14f
+        p.addView(this, LinearLayout.LayoutParams(0,-2,1f))
+    }
+    private fun meter(p: LinearLayout) = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100; p.addView(this, LinearLayout.LayoutParams(-1,dp(12)))
+    }
+    override fun onStart() {
+        super.onStart()
+        handler.post(refresh)
+    }
+    override fun onStop() {
+        // First experiment is intentionally foreground-only, including leaving/locking the screen.
+        handler.removeCallbacksAndMessages(null)
+        startPending = false
+        stopService(Intent(this, AudioLabService::class.java))
+        super.onStop()
+    }
+}
