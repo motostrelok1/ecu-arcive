@@ -152,3 +152,8 @@ Honor 50, Audio Lab 0.3.1, VOICE_COMMUNICATION, встроенные mic/speaker
 
 ### Аналоги памяти бесед — 28.12.2026
 Исследованы исходники RikkaHub (ConversationRepository, SessionManager, FTS5, ConversationTools), PhonosAssist (Room), документация LangGraph, LibreChat и Home Assistant. [Исследование](DIALOG_MEMORY_RESEARCH.md) содержит ссылки, ограничения и выбранные паттерны. Статус этапа 8c остаётся «запланировано»; не копировали код и не проверяли сторонние приложения на Honor.
+
+
+### Управление приложениями Android — 28.12.2026
+
+По вопросу пользователя изучена официальная документация Android и Яндекса. [APP_CONTROL.md](APP_CONTROL.md) описывает потенциальное управление Картами/Книгами через Intent, deep links и MediaSession, ограниченную UI-автоматизацию как резерв; предложены этапы 12a/12b. API полного управления каталогом Книг не подтверждён, возможности конкретной медиасессии и прошивки Honor не проверены. Код не изменён.
