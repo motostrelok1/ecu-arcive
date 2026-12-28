@@ -1,0 +1,145 @@
+package com.honorassistant.audiolab
+
+import android.content.res.AssetManager
+import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
+import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+internal class SpeechRun(val sid: Int, val speed: Float, val phrases: List<String>) {
+    private val start = System.nanoTime()
+    val cancelled = AtomicBoolean(false)
+    val queue = ArrayBlockingQueue<ShortArray>(2)
+    val firstCallback = AtomicLong(-1)
+    val firstReady = AtomicLong(-1)
+    val firstWrite = AtomicLong(-1)
+    val stopRequest = AtomicLong(-1)
+    val flushed = AtomicLong(-1)
+    @Volatile var loadMs = -1L
+    @Volatile var modelCached = false
+    @Volatile var modelRate = 0
+    @Volatile var modelSpeakers = 0
+    @Volatile var audioRate = 0
+    @Volatile var synthMs = 0L
+    @Volatile var generatedSamples = 0L
+    @Volatile var generated = 0
+    @Volatile var done = false
+    @Volatile var ended = false
+    @Volatile var error: String? = null
+    @Volatile var gapSamples = 0L
+    @Volatile var overlapping = 0
+    @Volatile var playingAudio = false
+    // Render-thread owned.
+    private var chunk: ShortArray? = null
+    private var cursor = 0
+    var drain = 0
+    fun now() = (System.nanoTime() - start) / 1_000_000
+    fun cancel() {
+        stopRequest.compareAndSet(-1, now())
+        cancelled.set(true)
+        queue.clear()
+    }
+    fun hasAudio() = queue.isNotEmpty()
+    /** Returns number of real PCM samples. Pad only while waiting or draining. */
+    fun fill(out: ShortArray): Int {
+        out.fill(0)
+        var written = 0
+        while (written < out.size && !cancelled.get()) {
+            if (chunk == null) { chunk = queue.poll(); cursor = 0 }
+            val c = chunk ?: break
+            val n = minOf(out.size - written, c.size - cursor)
+            c.copyInto(out, written, cursor, cursor + n)
+            written += n; cursor += n
+            if (cursor == c.size) chunk = null
+        }
+        return written
+    }
+    fun exhausted() = done && queue.isEmpty() && chunk == null
+    fun report(): String {
+        fun ms(v: Long) = if (v < 0) "—" else "$v ms"
+        val duration = generatedSamples.toDouble()/RATE
+        val rtf = if (duration > 0) String.format(Locale.US, "%.3f", synthMs/1000.0/duration) else "—"
+        return listOf(
+            "SID=$sid; speed=$speed; phrases=$generated/${phrases.size}",
+            "TTS: " + (error?.let { "ошибка: $it" } ?: if (cancelled.get()) "отменено" else if (ended) "завершено" else if (done) "воспроизведение" else "синтез/подготовка"),
+            "MODEL_INIT=${ms(loadMs)}; MODEL_CACHED=$modelCached; CALLBACK_FIRST=${ms(firstCallback.get())}",
+            "MODEL_RATE=$modelRate; MODEL_SPEAKERS=$modelSpeakers; AUDIO_RATE=$audioRate; TRACK_RATE=$RATE",
+            "PCM_FIRST=${ms(firstReady.get())}; TRACK_FIRST_WRITE=${ms(firstWrite.get())}",
+            "SYNTH_MS=$synthMs; AUDIO_S=${String.format(Locale.US, "%.2f", duration)}; RTF=$rtf",
+            "OVERLAP_PHRASES=$overlapping; GAP_MS=${gapSamples*1000/RATE}",
+            "STOP_TO_FLUSH=${if (stopRequest.get() >= 0 && flushed.get() >= 0) ms(flushed.get()-stopRequest.get()) else "—"}"
+        ).joinToString("\n")
+    }
+}
+
+/** Native model calls (including release) are serialized, never on capture/render/main. */
+internal class SupertonicSpeech(private val assets: AssetManager) {
+    companion object {
+        private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "supertonic-worker").apply { isDaemon = true } }
+    }
+    private var model: OfflineTts? = null
+    fun launch(run: SpeechRun) {
+        worker.execute {
+            try {
+                if (run.cancelled.get()) return@execute
+                val loadStart = System.nanoTime()
+                run.modelCached = model != null
+                val tts = model ?: open().also { model = it }
+                run.loadMs = (System.nanoTime()-loadStart)/1_000_000
+                run.modelSpeakers = tts.numSpeakers()
+                run.modelRate = tts.sampleRate()
+                check(run.sid in 0 until run.modelSpeakers) { "SID ${run.sid} недоступен; MODEL_SPEAKERS=${run.modelSpeakers}; MODEL_RATE=${run.modelRate}" }
+                check(run.modelRate in 8000..96000) { "Неподдерживаемая частота: MODEL_RATE=${run.modelRate}; MODEL_SPEAKERS=${run.modelSpeakers}" }
+                for (phrase in run.phrases) {
+                    if (run.cancelled.get()) break
+                    val hadPrevious = run.generated > 0
+                    val started = System.nanoTime()
+                    val audio = tts.generateWithConfigAndCallback(phrase,
+                        GenerationConfig(sid = run.sid, speed = run.speed, numSteps = 8, extra = mapOf("lang" to "ru"))) { pcm ->
+                        if (pcm.isNotEmpty()) run.firstCallback.compareAndSet(-1L, run.now())
+                        if (run.cancelled.get()) 0 else 1
+                    }
+                    if (run.cancelled.get()) break
+                    if (hadPrevious && run.playingAudio) run.overlapping++
+                    run.audioRate = audio.sampleRate
+                    check(audio.sampleRate in 8000..96000) { "Неподдерживаемая AUDIO_RATE=${audio.sampleRate}; MODEL_RATE=${run.modelRate}" }
+                    check(audio.samples.isNotEmpty()) { "TTS вернул пустое аудио; SID=${run.sid}; AUDIO_RATE=${run.audioRate}" }
+                    val pcm = speechPcm(audio.samples, audio.sampleRate)
+                    check(pcm.isNotEmpty() && pcm.size <= 30*RATE) { "Unexpected phrase duration" }
+                    run.synthMs += (System.nanoTime()-started)/1_000_000
+                    run.generatedSamples += pcm.size
+                    run.generated++
+                    run.firstReady.compareAndSet(-1L, run.now())
+                    while (!run.cancelled.get() && !run.queue.offer(pcm, 100, TimeUnit.MILLISECONDS)) { /* bounded prefetch */ }
+                }
+            } catch (e: Exception) {
+                run.error = e.message ?: e.javaClass.simpleName
+            } catch (e: LinkageError) {
+                run.error = e.message ?: e.javaClass.simpleName
+            } finally {
+                run.done = true
+                if (run.cancelled.get()) run.queue.clear()
+            }
+        }
+    }
+    fun close() { worker.execute { model?.release(); model = null } }
+    private fun open(): OfflineTts {
+        val dir = "model"
+        return OfflineTts(assets, OfflineTtsConfig(model = OfflineTtsModelConfig(
+            supertonic = OfflineTtsSupertonicModelConfig(
+                durationPredictor = "$dir/duration_predictor.int8.onnx",
+                textEncoder = "$dir/text_encoder.int8.onnx",
+                vectorEstimator = "$dir/vector_estimator.int8.onnx",
+                vocoder = "$dir/vocoder.int8.onnx",
+                ttsJson = "$dir/tts.json", unicodeIndexer = "$dir/unicode_indexer.bin",
+                voiceStyle = "$dir/voice.bin"),
+            numThreads = 2, debug = false, provider = "cpu"), maxNumSentences = 1))
+    }
+}
