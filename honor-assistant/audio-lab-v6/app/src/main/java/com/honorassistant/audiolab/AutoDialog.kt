@@ -42,7 +42,7 @@ internal class AutoDialog(
             handler.post {
                 if (phase != Phase.CHECKING) return@post
                 result.fold({ readyMs = it; phase = Phase.ARMING },
-                    { fail("GigaAM недоступен: запустите мост и проверьте токен") })
+                    { fail("GigaAM недоступен: " + bridgeFailureReport(it)) })
             }
         }, "auto-asr-ping").start()
     }
@@ -109,7 +109,7 @@ internal class AutoDialog(
                             speechAt = now()
                             eouToTts = speechAt - utteranceDoneAt
                             phase = Phase.SPEAKING
-                        }, { fail("Ошибка GigaAM: проверьте мост в Termux") })
+                        }, { fail("Ошибка GigaAM: " + bridgeFailureReport(it)) })
                     }
                 }, "auto-asr-turn").start()
             }

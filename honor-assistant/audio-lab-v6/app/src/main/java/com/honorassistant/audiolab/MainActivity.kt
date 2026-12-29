@@ -34,6 +34,7 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var autoToken: EditText
+    private lateinit var pasteToken: Button
     private lateinit var autoStart: Button
     private lateinit var autoStop: Button
     private lateinit var autoDetails: TextView
@@ -103,22 +104,23 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         text(root, "Honor Audio Lab", 26, true)
-        text(root, "Речь, микрофон и системный AEC • v0.6.0", 14, false, muted)
+        text(root, "Локальный ассистент • v0.6.1", 14, false, muted)
         val controls = panel()
         state = text(controls, "Остановлено", 17, true, teal)
-        aec = check(controls, "Запросить системное AEC", true)
-        communication = check(controls, "Источник VOICE_COMMUNICATION (иначе MIC)", true)
-        lowLatency = check(controls, "Запросить LOW_LATENCY (отдельный эксперимент)", false)
-        text(controls, "Параметры вступают в силу после нового запуска. Динамик телефона; начните с низкой системной громкости.", 13, false, muted)
         val row = row(controls)
         start = button(row, "Старт микрофона") { startLab() }
         stop = button(row, "Стоп") {
             startPending = false
             stopService(Intent(this, AudioLabService::class.java))
         }
+        val micSettings = foldedSection(controls, "Настройки микрофона / AEC")
+        aec = check(micSettings, "Запросить системное AEC", true)
+        communication = check(micSettings, "Источник VOICE_COMMUNICATION (иначе MIC)", true)
+        lowLatency = check(micSettings, "Запросить LOW_LATENCY (отдельный эксперимент)", false)
+        text(micSettings, "Параметры применяются после нового запуска микрофона.", 13, false, muted)
         val autoPanel = panel()
         text(autoPanel, "Автоматический помощник • Алиса", 18, true)
-        text(autoPanel, "Запустите локальный мост GigaAM в Termux, дождитесь BRIDGE_READY, скопируйте токен в поле. Затем включите микрофон и авто-режим. Пока только время и арифметика; между ответами — снова «Алиса».", 13, false, muted)
+        text(autoPanel, "Мост GigaAM в Termux должен показать BRIDGE_READY.", 13, false, muted)
         autoToken = EditText(this).apply {
             hint = "Токен ASR (64 символа)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -127,6 +129,14 @@ class MainActivity : Activity() {
             isSaveEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             autoPanel.addView(this, LinearLayout.LayoutParams(-1,-2))
+        }
+        pasteToken = button(row(autoPanel), "Вставить токен") {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            val value = clip?.let { if (it.itemCount > 0) it.getItemAt(0).text?.toString()?.trim() else null }
+            if (value != null && value.matches(Regex("[0-9a-fA-F]{64}"))) {
+                autoToken.setText(value)
+                Toast.makeText(this, "Токен вставлен", Toast.LENGTH_SHORT).show()
+            } else Toast.makeText(this, "В буфере нет 64-значного токена", Toast.LENGTH_SHORT).show()
         }
         val autoRow = row(autoPanel)
         autoStart = button(autoRow, "Начать авто") {
@@ -141,9 +151,11 @@ class MainActivity : Activity() {
         }
         autoStop = button(autoRow, "Стоп авто") { command(AudioLabService.AUTO_STOP); autoToken.text.clear() }
         autoDetails = text(autoPanel, "AUTO=OFF", 13, true).apply { typeface = Typeface.MONOSPACE }
-        text(autoPanel, "До ключевого слова данные не передаются. В авто-режиме нет ручного сохранения WAV или облачного запроса. Во время ответа KWS отключён. После ответа дождитесь статуса WAIT_WAKE / СЛУШАЮ ФРАЗУ.", 12, false, muted)
-        val vadPanel = panel()
-        text(vadPanel, "VAD / конец фразы", 18, true)
+        button(row(autoPanel), "Копировать отчёт") { copyReport() }
+        val help = foldedSection(autoPanel, "Как пользоваться")
+        text(help, "Вставьте токен, включите микрофон и авто-режим. Пока доступны время и арифметика. До активации звук не передаётся, WAV и облачных запросов нет. После ответа дождитесь KWS=LISTENING и снова произнесите «Алиса».", 12, false, muted)
+        val manual = foldedSection(panel(), "Настройки и ручные тесты")
+        val vadPanel = foldedSection(manual, "VAD / конец фразы")
         text(vadPanel, "Один ручной тест. После «Начать VAD» молчите до «ГОВОРИТЕ» (калибровка 0,5 с), затем произнесите фразу и замолчите. Сохраните WAV только по кнопке.", 13, false, muted)
         vadMargin = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -158,8 +170,7 @@ class MainActivity : Activity() {
             vadPanel.addView(this, LinearLayout.LayoutParams(-1,-2))
             setSelection(2)
         }
-        val wakePanel = panel()
-        text(wakePanel, "Активационная фраза • Vosk", 18, true)
+        val wakePanel = foldedSection(manual, "Активационная фраза • Vosk")
         text(wakePanel, "После «СЛУШАЮ ФРАЗУ» скажите имя, затем вопрос — с паузой или без неё. Если команда уже звучит, START пропускается. При паузе дождитесь START. В контрольном режиме всегда ждите сигнал. Второй сигнал означает окончание захвата. До активации WAV не создаётся; KWS при воспроизведении на паузе.", 13, false, muted)
         wakeName = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, WakeDetector.names)
@@ -213,15 +224,13 @@ class MainActivity : Activity() {
         vadCancel = button(vadRow, "Отмена VAD") { command(AudioLabService.VAD_CANCEL) }
         vadExport = button(row(vadPanel), "Сохранить фразу WAV") { command(AudioLabService.VAD_EXPORT) }
         vadText = text(vadPanel, "Не запущено", 13, true).apply { typeface = Typeface.MONOSPACE }
-        val output = panel()
-        text(output, "Тестовый сигнал", 18, true)
+        val output = foldedSection(manual, "Тестовый сигнал")
         text(output, "Шум или фиксированная речевая запись. Микрофон не выводится на динамик. Начните с низкой громкости.", 13, false, muted)
         val outrow = row(output)
         playback = button(outrow, "Шум") { command(AudioLabService.PLAY) }
         voice = button(outrow, "Речь") { command(AudioLabService.PLAY_VOICE) }
         pause = button(row(output), "Выключить звук") { command(AudioLabService.PAUSE) }
-        val ttsPanel = panel()
-        text(ttsPanel, "Supertonic 3 • локальная речь", 18, true)
+        val ttsPanel = foldedSection(manual, "Supertonic 3 • локальная речь")
         val prefs = getSharedPreferences("speech", MODE_PRIVATE)
         text(ttsPanel, "Голос (ID)", 14, true)
         speaker = Spinner(this).apply {
@@ -271,27 +280,23 @@ class MainActivity : Activity() {
         stopSpeech = button(ttsRow, "Стоп речи") { command(AudioLabService.STOP_SPEECH) }
         ttsDetails = text(ttsPanel, "Синтез не запущен", 13, false).apply { typeface = Typeface.MONOSPACE }
         text(ttsPanel, "Первый запуск включает загрузку модели. TRACK_FIRST_WRITE — первый принятый PCM, не акустическая задержка. Стоп речи прерывает незавершённый замер.", 12, false, muted)
-        val meters = panel()
+        val meters = foldedSection(manual, "Уровни микрофона и динамика")
         micText = text(meters, "Микрофон: — dBFS", 16, true)
         micMeter = meter(meters)
         refText = text(meters, "Генерируемый PCM: — dBFS", 16, true)
         refMeter = meter(meters)
         text(meters, "MIC — после системной обработки. REF — цифровой тестовый сигнал, не аппаратный loopback.", 12, false, muted)
-        val tests = panel()
-        text(tests, "Замер 10 секунд", 18, true)
+        val tests = foldedSection(manual, "Замер 10 секунд")
         measure = button(row(tests), "Начать замер") { command(AudioLabService.MEASURE) }
         result = text(tests, "Замер не запущен", 14, true)
         text(tests, "Для сравнения AEC off/on не меняйте громкость и положение телефона. Во время замера echo-only молчите.", 13, false, muted)
-        val speech = panel()
-        text(speech, "Запись для GigaAM", 18, true)
+        val speech = foldedSection(manual, "Запись для GigaAM")
         text(speech, "Записывается PCM микрофона после Android AEC. 10 с в памяти; WAV в Download/HonorAudioLab только по кнопке. Стоп удаляет несохранённую запись. Не меняйте громкость во время теста.", 13, false, muted)
         capture = button(row(speech), "Записать 10 с") { command(AudioLabService.CAPTURE) }
         export = button(row(speech), "Сохранить WAV") { command(AudioLabService.EXPORT) }
         sampleText = text(speech, "Запись не начата", 14, true)
-        val telem = panel()
-        text(telem, "Диагностика", 18, true)
+        val telem = foldedSection(panel(), "Диагностика")
         details = text(telem, "", 13, false).apply { typeface = Typeface.MONOSPACE }
-        button(row(telem), "Копировать отчёт") { copyReport() }
         render(AudioLabService.snapshot)
     }
     private fun startLab() {
@@ -334,9 +339,18 @@ class MainActivity : Activity() {
         val recording = s.sample?.let { !it.finished } == true && active
         val busy = measuring || recording || s.exporting || s.vadActive || s.cueBusy || s.autoActive
         autoToken.isEnabled = !s.autoActive
+        pasteToken.isEnabled = !s.autoActive
         autoStart.isEnabled = active && !busy && !s.wakeActive && !s.speechPending && !s.playing
         autoStop.isEnabled = active && (s.autoActive || s.autoReport.startsWith("AUTO=ERROR"))
-        autoDetails.text = s.autoReport
+        val autoLines = s.autoReport.lines()
+        val headline = autoLines.firstOrNull().orEmpty()
+        val autoError = headline.substringAfter("; AUTO_ERROR=", "").takeUnless { it.isBlank() || it == "—" }
+        autoDetails.text = buildString {
+            append(headline.substringBefore("; ASR_READY_MS="))
+            append("\nKWS=${s.wakeState}; VAD=${s.vadState}")
+            autoError?.let { append("\nОшибка: ").append(it) }
+            autoLines.drop(1).filterNot { it.endsWith(": —") }.forEach { append("\n").append(it) }
+        }
         state.text = if (active && s.autoActive) "МИКРОФОН ВКЛЮЧЁН • АВТО-РЕЖИМ" else if (active && s.wakeActive && s.wakeProbe) "МИКРОФОН ВКЛЮЧЁН • ПРОИЗНОШЕНИЕ" else if (active && s.wakeActive) "МИКРОФОН ВКЛЮЧЁН • ТЕСТ KWS" else if (active && s.vadActive) "МИКРОФОН ВКЛЮЧЁН • ТЕСТ VAD" else if (recording) "МИКРОФОН ВКЛЮЧЁН • ЗАПИСЬ WAV В ПАМЯТИ" else s.status
         state.setTextColor(if (active) teal else if (s.error == null) muted else Color.rgb(166,42,39))
         for (view in listOf(aec, communication, lowLatency, start)) view.isEnabled = !active && !startPending
@@ -440,7 +454,7 @@ class MainActivity : Activity() {
     private fun copyReport() {
         val s = AudioLabService.snapshot
         val m = s.measurement
-        val report = "Honor Audio Lab 0.6.0\n${s.status}\n${diagnostic(s)}\n" +
+        val report = "Honor Audio Lab 0.6.1\n${s.status}\n${diagnostic(s)}\n" +
             "MIC=${db(s.micDb)} dBFS REF=${db(s.refDb)} dBFS\n" +
             if (m != null) "measurement=${db(m.db)} dBFS, samples=${m.collected}/${m.target}" else "measurement=none"
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Audio Lab report", report))
@@ -459,6 +473,28 @@ class MainActivity : Activity() {
         }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(12); root.addView(p, lp); return p
+    }
+    /** Manual lab panels keep their existing widgets and state but start collapsed. */
+    private fun foldedSection(parent: LinearLayout, title: String): LinearLayout {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val header = Button(this).apply {
+            text = "▸ $title"
+            isAllCaps = false
+            textSize = 15f
+            minHeight = dp(48)
+            gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            setOnClickListener {
+                val expanded = body.visibility != View.VISIBLE
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = if (expanded) "▾ $title" else "▸ $title"
+            }
+        }
+        parent.addView(header, LinearLayout.LayoutParams(-1,-2))
+        parent.addView(body, LinearLayout.LayoutParams(-1,-2))
+        return body
     }
     private fun row(p: LinearLayout) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL

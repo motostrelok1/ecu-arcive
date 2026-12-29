@@ -1,4 +1,4 @@
-name: Honor Audio Lab 0.6.0 APK
+name: Honor Audio Lab 0.6.1 APK
 on:
   workflow_dispatch:
   push:
@@ -59,7 +59,7 @@ jobs:
           sha256sum app-debug.apk asr_bridge.py test_voice.wav model-smoke.txt vosk-model-sha256.txt vosk-smoke.txt > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: honor-audio-lab-v060-debug
+          name: honor-audio-lab-v061-debug
           path: honor-assistant/audio-lab-v6/artifacts/
           if-no-files-found: error
           retention-days: 7
