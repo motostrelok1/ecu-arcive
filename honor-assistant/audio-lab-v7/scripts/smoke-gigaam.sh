@@ -7,8 +7,8 @@ test -x "$exe"
 libdir="$(dirname "$(dirname "$exe")")/lib"
 export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # Native Linux build, same runtime release and exact Android asset model.
-"$exe" --nemo-ctc="$PWD/app/src/main/assets/gigaam/model.int8.onnx" \
- --tokens="$PWD/app/src/main/assets/gigaam/tokens.txt" --sample-rate=16000 --feature-dim=64 --num-threads=3 \
+"$exe" --nemo-ctc-model="$PWD/app/src/main/assets/gigaam/model.int8.onnx" \
+ --tokens="$PWD/app/src/main/assets/gigaam/tokens.txt" --sample-rate=16000 --feat-dim=64 --num-threads=3 \
  "$PWD/app/src/main/assets/test_voice.wav" 2>&1 | tee "$cache/gigaam-smoke.txt"
 python3 - "$cache/gigaam-smoke.txt" <<'PY'
 import re,sys
