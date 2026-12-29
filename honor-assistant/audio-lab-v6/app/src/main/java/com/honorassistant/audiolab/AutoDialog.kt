@@ -2,8 +2,9 @@ package com.honorassistant.audiolab
 
 import android.os.Handler
 import android.os.SystemClock
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Service-main-thread coordinator. Only bridge calls run on background workers. */
@@ -104,7 +105,11 @@ internal class AutoDialog(
                         result.fold({
                             readyMs = it.readyMs; asrMs = it.asrMs; bridgeMs = elapsed
                             text = it.text.trim().replace(Regex("[\\r\\n]+"), " ")
-                            answer = LocalReply.reply(text,SimpleDateFormat("HH:mm",Locale.US).format(Date()))
+                            val instant = Instant.now()
+                            val fmt = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+                            answer = LocalReply.reply(text,
+                                fmt.withZone(ZoneId.systemDefault()).format(instant),
+                                fmt.withZone(ZoneId.of("Europe/Moscow")).format(instant))
                             if (!engine.speak(answer,sid,speed)) { fail("Не удалось начать синтез"); return@fold }
                             speechAt = now()
                             eouToTts = speechAt - utteranceDoneAt

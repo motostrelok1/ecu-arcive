@@ -8,12 +8,20 @@ final class LocalReply {
     private static final String N = "(\\d{1,3}|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять)";
     private static final Pattern CALC = Pattern.compile("^(?:сколько будет |посчитай )?" + N +
         " (умножить на|плюс|минус|разделить на|делить на) " + N + "$");
-    static String reply(String text, String time) {
+    private static final String CLOCK = "(?:который (?:сейчас )?час|сколько (?:сейчас )?времени(?: сейчас)?|какое (?:сейчас )?время|текущее время|время(?: сейчас)?)";
+    private static final String PREFIX = "(?:(?:скажи|подскажи|назови|покажи)(?:,)? (?:пожалуйста,? )?)?";
+    private static final String SUFFIX = "(?:,? пожалуйста)?";
+    private static final Pattern WEATHER = Pattern.compile("(?<![\\p{L}])(?:погод[ауыеой]+|прогноз погоды)(?![\\p{L}])");
+
+    static String reply(String text, String time, String moscowTime) {
         String s = text == null ? "" : text.trim().toLowerCase(new Locale("ru")).replace('ё','е')
             .replaceAll("[.!?,…]+$", "").trim().replaceAll("\\s+", " ");
         if (s.isEmpty()) return "Не расслышала вопрос. Повтори, пожалуйста.";
-        if (s.matches("(?:который (?:сейчас )?час|сколько (?:сейчас )?времени|какое сейчас время)"))
+        if (s.matches(PREFIX + CLOCK + "(?: у нас| на телефоне)?" + SUFFIX))
             return "Сейчас " + time + ".";
+        if (s.matches(PREFIX + CLOCK + "(?: в москве| по москве| по московскому времени)" + SUFFIX))
+            return "В Москве сейчас " + moscowTime + ".";
+        if (WEATHER.matcher(s).find()) return "Модуль погоды пока не подключён.";
         Matcher m = CALC.matcher(s);
         if (!m.matches()) return "Эту команду я пока не умею выполнять.";
         int a = number(m.group(1)), b = number(m.group(3));

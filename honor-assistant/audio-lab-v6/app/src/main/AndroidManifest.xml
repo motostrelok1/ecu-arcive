@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:label="Honor Audio Lab 0.6.1"
+    <application android:label="Honor Audio Lab 0.6.2"
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:supportsRtl="true">
         <activity android:name="com.honorassistant.audiolab.MainActivity" android:exported="true">

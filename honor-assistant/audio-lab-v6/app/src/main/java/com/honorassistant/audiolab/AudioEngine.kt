@@ -438,7 +438,7 @@ internal class AudioEngine(
     @Synchronized fun speak(text: String, sid: Int, speed: Float): Boolean {
         if (!running.get() || busy() || playbackWanted.get() != PlaybackKind.OFF ||
             speech?.let { it.cancelled.get() && !it.ended } == true || activeKind != PlaybackKind.OFF || sid !in 0..9 || speed !in .7f..1.5f) return false
-        val phrases = speechPhrases(text.take(1000))
+        val phrases = speechPhrases(RussianSpeechNormalizer.normalize(text.take(1000)))
         if (phrases.isEmpty()) return false
         val run = SpeechRun(sid, speed, phrases)
         speech = run
