@@ -24,4 +24,6 @@ GitHub Actions **Honor Audio Lab 0.7.4 APK**: full artifact `honor-audio-lab-v07
 
 ## Проверки
 
-Локально 73 Java test methods (JDK compiler + минимальный assertion runner, не Gradle) и 2 Python bridge tests прошли. Android/Kotlin Gradle, реальные model smoke и APK — ожидают CI. Аппаратная приёмка 0.7.4 не проводилась.
+Локально 73 Java test methods (JDK compiler + минимальный assertion runner, не Gradle) и 2 Python bridge tests прошли. Android/Kotlin Gradle и реальные model smoke прошли; APK и delta опубликованы. Аппаратная приёмка 0.7.4 не проводилась.
+
+CI 0.7.4 SUCCESS: [run 52719525534](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534), model smoke Linux, Vosk lexicon, Python bridge, Kotlin/Android Gradle testDebugUnitTest + assembleDebug. [Полный ZIP](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534/artifacts/18228495705) 408390081 bytes; [дельта 0.7.3→0.7.4](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534/artifacts/18227931523) 171242 bytes (~167 KiB). Дельта CI: reuse 484861495/485267371 bytes, SHA256 базы 30ccd32b59a13f9d1f3ef082d8a0e56dc9c258a316ce565b066f75ca289df455; SHA256 target 3a328d8db315d8c8c82cdd652f1d47cc2be069b3467bd5e1522ec729a3624513; восстановленный APK побайтно совпал с оригиналом. Артефакты до 06.01.2027. Source commit fe3d18bbc0dc3813cf38f09ce5ebf8660815a371. Аппаратные тесты и применение дельты на телефоне пока не проведены.

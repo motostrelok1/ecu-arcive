@@ -1,6 +1,6 @@
 # Журнал состояния — 30.12.2026
 
-**Текущая версия на Honor: 0.7.3.** 6 из 7 аппаратных сценариев подтверждены, фон/блокировка частично. 0.7.4 — отдельный кандидат реализации, CI/аппаратный тест ожидаются. Ниже сохранена хронология; статусы Python/Termux относятся к ранней ветке, не к текущему Android APK.
+**Текущая версия на Honor: 0.7.3.** 6 из 7 аппаратных сценариев подтверждены, фон/блокировка частично. 0.7.4 — отдельный кандидат реализации, CI успешен, аппаратный тест ожидается. Ниже сохранена хронология; статусы Python/Termux относятся к ранней ветке, не к текущему Android APK.
 
 | Компонент | Статус | Проверка |
 |---|---|---|
@@ -444,3 +444,5 @@ TURN_TRACE — 96 последних событий с режимом экран
 Локальная проверка: 73 Java test methods (JDK 21, минимальный assertion runner; включая 6 VoiceHealth tests) / 2 Python bridge tests — успешно. Полный Gradle/Android smoke, APK и точная дельта к 0.7.3 ожидают CI. 0.7.4 не проверена на Honor; не подтверждать устранение дефекта до одинаковых повторных запросов UI/HOME/SCREEN_OFF. Base APK 0.7.3 не удалять, память перенести через ZIP.
 
 CI 0.7.4 [первый проход 52718862563](https://github.com/motostrelok1/ecu-arcive/actions/runs/52718862563): model smoke и bridge прошли; compileDebugKotlin выявил лишний `detailed` в ручном recordSample. Исправлено, повторный CI запущен. APK первого прохода не опубликован.
+
+CI 0.7.4 SUCCESS: [run 52719525534](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534), model smoke Linux, Vosk lexicon, Python bridge, Kotlin/Android Gradle testDebugUnitTest + assembleDebug. [Полный ZIP](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534/artifacts/18228495705) 408390081 bytes; [дельта 0.7.3→0.7.4](https://github.com/motostrelok1/ecu-arcive/actions/runs/52719525534/artifacts/18227931523) 171242 bytes (~167 KiB). Дельта CI: reuse 484861495/485267371 bytes, SHA256 базы 30ccd32b59a13f9d1f3ef082d8a0e56dc9c258a316ce565b066f75ca289df455; SHA256 target 3a328d8db315d8c8c82cdd652f1d47cc2be069b3467bd5e1522ec729a3624513; восстановленный APK побайтно совпал с оригиналом. Артефакты до 06.01.2027. Source commit fe3d18bbc0dc3813cf38f09ce5ebf8660815a371. Аппаратные тесты и применение дельты на телефоне пока не проведены.
