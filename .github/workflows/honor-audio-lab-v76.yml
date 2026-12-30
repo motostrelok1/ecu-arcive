@@ -1,0 +1,103 @@
+name: Honor Audio Lab 0.7.6 APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'honor-assistant/audio-lab-v76/**'
+      - '.github/workflows/honor-audio-lab-v76.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  debug-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: honor-assistant/audio-lab-v76
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+      - run: bash scripts/prepare-mww.sh
+      - name: Prepare fixed Russian speech fixture
+        run: |
+          if ! command -v espeak-ng >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y espeak-ng
+          fi
+          espeak-ng --version
+          python3 scripts/prepare-test-voice.py
+      - name: Prepare pinned Supertonic model and Android AAR
+        run: bash scripts/prepare-supertonic.sh
+      - name: Real Supertonic inference smoke test (Linux x64)
+        run: bash scripts/smoke-supertonic.sh
+      - name: Pre-render wait notices with the same Supertonic model
+        run: bash scripts/prepare-wait-notices.sh
+      - name: Prepare pinned embedded GigaAM-v4 model
+        run: bash scripts/prepare-gigaam.sh
+      - name: Real embedded GigaAM inference smoke test (Linux x64)
+        run: bash scripts/smoke-gigaam.sh
+      - name: Prepare Russian Vosk model and verify wake lexicon
+        run: bash scripts/prepare-vosk.sh
+      - name: Test local ASR bridge protocol
+        run: python3 scripts/test_asr_bridge.py
+      - name: Unit tests and debug APK
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: APK and fixture checksums
+        run: |
+          mkdir -p artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk artifacts/
+          cp scripts/asr_bridge.py artifacts/
+          cp app/src/main/assets/test_voice.wav artifacts/
+          cp .download-cache/model-smoke.txt .download-cache/gigaam-smoke.txt artifacts/
+          cp .download-cache/vosk-model-sha256.txt .download-cache/vosk-smoke.txt artifacts/
+          cd artifacts
+          sha256sum app-debug.apk asr_bridge.py test_voice.wav model-smoke.txt gigaam-smoke.txt vosk-model-sha256.txt vosk-smoke.txt > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: honor-audio-lab-v076-debug
+          path: honor-assistant/audio-lab-v76/artifacts/
+          if-no-files-found: error
+          retention-days: 7
+  delta:
+    needs: debug-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: honor-audio-lab-v075-debug
+          run-id: 52740816138
+          github-token: ${{ github.token }}
+          path: base
+      - uses: actions/download-artifact@v4
+        with:
+          name: honor-audio-lab-v076-debug
+          path: target
+      - name: Reconstruct exact signed target and verify
+        run: |
+          (cd base && grep ' app-debug.apk$' SHA256SUMS.txt | sha256sum -c -)
+          (cd target && grep ' app-debug.apk$' SHA256SUMS.txt | sha256sum -c -)
+          python3 .github/scripts/honor_apk_delta.py create base/app-debug.apk target/app-debug.apk delta
+          python3 delta/apply_apk_patch.py apply base/app-debug.apk reconstructed.apk
+          cmp reconstructed.apk target/app-debug.apk
+          du -h delta/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: honor-audio-lab-v076-delta
+          path: delta/
+          if-no-files-found: error
+          retention-days: 7
