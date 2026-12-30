@@ -39,8 +39,8 @@ public final class MainActivity extends Activity {
         LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(22,24,22,16);
         pct=getPreferences(0).getInt("pct",90);size=getPreferences(0).getInt("size",10);
-        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.2.0");title.setTextSize(24);outer.addView(title);
-        TextView info=new TextView(this);info.setText("Тест только активации. Звук не сохраняется. Остановите старый Audio Lab перед запуском.");
+        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.3.0");title.setTextSize(24);outer.addView(title);
+        TextView info=new TextView(this);info.setText("Читайте подсказки без паузы после имени. В сериях сигналы отключены. Аудио только в памяти.");
         info.setTextSize(15);outer.addView(info);
         model=new TextView(this);outer.addView(model);
         importButton=button(outer,"Импорт модели «Алиса» (.tflite)",()-> {
@@ -98,12 +98,12 @@ public final class MainActivity extends Activity {
         importButton.setEnabled(!busy&&!pendingStart);alisa.setEnabled(exists&&!busy&&!pendingStart);jarvis.setEnabled(!busy&&!pendingStart);stop.setEnabled(busy);
         WakeService s=WakeService.instance;
         Trials t=s==null?null:s.trials;
-        boolean live=t!=null&&s.ready, guided=live&&t.active();
+        boolean live=t!=null&&s.ready, guided=live&&(t.active()||t.busy());
         positive.setEnabled(live&&!guided);negative.setEnabled(live&&!guided);
         prompt.setKeepScreenOn(guided);
         prompt.setText(live?t.prompt(SystemClock.elapsedRealtime()):"");
         settings.setEnabled(!busy&&!pendingStart);
-        settings.setText("Сигнал F • "+pct+"% • окно "+size);
+        settings.setText("Свободный режим F • "+pct+"% • окно "+size);
         settings.setVisibility(busy?View.GONE:View.VISIBLE);
         importButton.setVisibility(busy?View.GONE:View.VISIBLE);
         alisa.setVisibility(busy?View.GONE:View.VISIBLE);jarvis.setVisibility(busy?View.GONE:View.VISIBLE);

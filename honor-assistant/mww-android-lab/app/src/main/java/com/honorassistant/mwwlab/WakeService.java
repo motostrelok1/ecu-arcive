@@ -120,7 +120,15 @@ public final class WakeService extends Service {
             cpuMask=readCpuMask();
             lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"HonorWakeLab:probe");lock.acquire(MAX_SESSION_MS+30000);wakeHeld=lock.isHeld();
             ModelSpec spec=ModelSpec.load(this,useAlisa);name=spec.name;sha=spec.sha;
-            if(useAlisa)trials=new Trials(pct,size);
+            if(useAlisa)trials=new Trials(pct,size,new SilenceStudy(()->new SilenceStudy.Run(){
+                final Detector replay=new Detector(spec);
+                public double feed(short[] samples,int pos){
+                    long old=replay.inferences;
+                    replay.feed(samples,pos,pos/16+10);
+                    return replay.inferences==old?-1:replay.average;
+                }
+                public void close(){replay.close();}
+            },Debug::threadCpuTimeNanos));
             long t0=SystemClock.elapsedRealtime();detector=new Detector(spec);initMs=SystemClock.elapsedRealtime()-t0;
             int min=AudioRecord.getMinBufferSize(RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new IllegalStateException("Invalid input buffer size "+min);
@@ -151,6 +159,7 @@ public final class WakeService extends Service {
                 }
                 expected=p.index+1;
                 long decodeAt=SystemClock.elapsedRealtime(),before=detector.inferences;
+                if(trials!=null)trials.append(p.pcm,p.at-10);
                 boolean hit=false;
                 double packetPeak=0;
                 for(int offset=0;offset<320;offset+=160){
@@ -192,6 +201,7 @@ public final class WakeService extends Service {
             record=null;
             if(tone!=null)tone.release();
             if(detector!=null)try{detector.close();}catch(RuntimeException ignored){}
+            if(trials!=null)trials.drain();
             if(lock!=null&&lock.isHeld())lock.release();wakeHeld=false;
             pssKb=Debug.getPss();finish=SystemClock.elapsedRealtime();
             lastReport=makeReport();
@@ -208,7 +218,7 @@ public final class WakeService extends Service {
         synchronized(metrics){
             StringBuilder b=new StringBuilder();
             if(trials!=null)b.append(trials.report());
-            b.append("Honor Wake Lab 0.2.0\n").append(running.get()?"СЛУШАЕТ (или инициализируется)":"ОСТАНОВЛЕНО").append("\nMODEL=").append(name).append("\nSHA256=").append(sha)
+            b.append("Honor Wake Lab 0.3.0\n").append(running.get()?"СЛУШАЕТ (или инициализируется)":"ОСТАНОВЛЕНО").append("\nMODEL=").append(name).append("\nSHA256=").append(sha)
                 .append("\nPCM=16000 mono PCM16 20ms • frontend 10ms • CPU threads 1")
                 .append("\nAEC=").append(aec).append("; BUFFER_BYTES=").append(audioBuffer)
                 .append("\nUPTIME_S=").append(elapsed/1000).append("; MODE=").append(MODES[mode()])
