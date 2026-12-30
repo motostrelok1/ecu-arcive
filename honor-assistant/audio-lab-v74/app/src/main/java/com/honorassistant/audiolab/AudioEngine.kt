@@ -687,7 +687,7 @@ internal class AudioEngine(
     }
     @Synchronized fun recordSample(): Boolean {
         if (!running.get() || busy() || wake?.active() == true || playbackWanted.get() != activeKind) return false
-        val volume = if(detailed) "${manager.getStreamVolume(AudioManager.STREAM_VOICE_CALL)}/${manager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)}" else "—"
+        val volume = "${manager.getStreamVolume(AudioManager.STREAM_VOICE_CALL)}/${manager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)}"
         sample = PcmCapture(activeKind, volume)
         return true
     }
