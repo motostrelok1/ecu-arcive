@@ -15,13 +15,27 @@ public final class MainActivity extends Activity {
     private final Handler h=new Handler(Looper.getMainLooper());
     private TextView status,model;
     private Button importButton,alisa,jarvis,stop;
-    private boolean pendingAlisa;
+    private boolean pendingAlisa, pendingStart, resumed, askedNotifications;
+    private String startError;
+    private String report(){return startError!=null?startError:WakeService.report();}
+    private void fail(String message){pendingStart=false;startError=message;refresh();}
+    @Override protected void onSaveInstanceState(Bundle b){
+        b.putBoolean("pendingStart",pendingStart);
+        b.putBoolean("pendingAlisa",pendingAlisa);
+        b.putBoolean("askedNotifications",askedNotifications);
+        super.onSaveInstanceState(b);
+    }
     private final Runnable tick=new Runnable(){public void run(){refresh();h.postDelayed(this,500);}};
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        if(b!=null){
+            pendingStart=b.getBoolean("pendingStart");
+            pendingAlisa=b.getBoolean("pendingAlisa");
+            askedNotifications=b.getBoolean("askedNotifications");
+        }
         LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(22,24,22,16);
-        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.1.0");title.setTextSize(24);outer.addView(title);
+        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.1.0 · исправление запуска");title.setTextSize(24);outer.addView(title);
         TextView info=new TextView(this);info.setText("Тест только активации. Звук не сохраняется. Остановите старый Audio Lab перед запуском.");
         info.setTextSize(15);outer.addView(info);
         model=new TextView(this);outer.addView(model);
@@ -37,7 +51,7 @@ public final class MainActivity extends Activity {
         stop=button(outer,"Стоп",()->{WakeService s=WakeService.instance;if(s!=null)s.requestStop();});
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);outer.addView(actions);
         button(actions,"Копировать",()->{
-            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Wake Lab",WakeService.report()));
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Wake Lab",report()));
             Toast.makeText(this,"Отчёт скопирован",Toast.LENGTH_SHORT).show();
         });
         button(actions,"TXT",()->{
@@ -49,33 +63,42 @@ public final class MainActivity extends Activity {
         setContentView(outer);refresh();
     }
     private Button button(LinearLayout v,String label,Runnable run){Button b=new Button(this);b.setText(label);b.setOnClickListener(x->run.run());v.addView(b);return b;}
-    @Override protected void onResume(){super.onResume();visible=true;h.removeCallbacks(tick);tick.run();}
-    @Override protected void onPause(){visible=false;h.removeCallbacks(tick);super.onPause();}
+    @Override protected void onResume(){super.onResume();visible=true;resumed=true;resumeStart();h.removeCallbacks(tick);tick.run();}
+    @Override protected void onPause(){visible=false;resumed=false;h.removeCallbacks(tick);super.onPause();}
     private void refresh(){
         boolean exists=ModelSpec.local(this).isFile(),busy=WakeService.instance!=null;
         model.setText(exists?"Алиса: локальная модель импортирована":"Алиса: модель ещё не импортирована");
-        importButton.setEnabled(!busy);alisa.setEnabled(exists&&!busy);jarvis.setEnabled(!busy);stop.setEnabled(busy);
-        status.setText(WakeService.report());
+        importButton.setEnabled(!busy&&!pendingStart);alisa.setEnabled(exists&&!busy&&!pendingStart);jarvis.setEnabled(!busy&&!pendingStart);stop.setEnabled(busy);
+        status.setText(report());
     }
     private void start(boolean a){
-        pendingAlisa=a;
+        if(pendingStart||WakeService.instance!=null)return;
+        pendingAlisa=a;pendingStart=true;startError="Запуск микрофона…";refresh();
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},21);return;
         }
-        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+        resumeStart();
+    }
+    private void resumeStart(){
+        if(!resumed||!pendingStart)return;
+        if(WakeService.instance!=null){pendingStart=false;startError=null;return;}
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            fail("Нет доступа к микрофону. Откройте настройки Honor Wake Lab → Разрешения → Микрофон и разрешите доступ при использовании.");return;
+        }
+        if(Build.VERSION.SDK_INT>=33&&!askedNotifications&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            askedNotifications=true;
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);return;
         }
-        launch(a);
-    }
-    private void launch(boolean a){
-        if(!visible||WakeService.instance!=null)return;
-        Intent i=new Intent(this,WakeService.class).putExtra("alisa",a);
-        try{startForegroundService(i);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+        pendingStart=false;startError=null;
+        Intent i=new Intent(this,WakeService.class).putExtra("alisa",pendingAlisa);
+        try{startForegroundService(i);}catch(RuntimeException e){fail("Ошибка запуска микрофона: "+e);}
     }
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grant){
         super.onRequestPermissionsResult(req,p,grant);
-        if(req==21&&grant.length>0&&grant[0]==PackageManager.PERMISSION_GRANTED)start(pendingAlisa);
-        if(req==22)launch(pendingAlisa);
+        if(req==21&&(grant.length==0||grant[0]!=PackageManager.PERMISSION_GRANTED)){
+            fail("Микрофон недоступен. Откройте настройки Honor Wake Lab → Разрешения → Микрофон и разрешите доступ при использовании.");return;
+        }
+        if(req==21||req==22)resumeStart();
     }
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
@@ -88,7 +111,7 @@ public final class MainActivity extends Activity {
             }else if(req==12){
                 try(OutputStream o=getContentResolver().openOutputStream(data.getData(),"wt")){
                     if(o==null)throw new java.io.IOException("Файл недоступен");
-                    o.write(WakeService.report().getBytes(StandardCharsets.UTF_8));
+                    o.write(report().getBytes(StandardCharsets.UTF_8));
                 }
                 Toast.makeText(this,"Отчёт сохранён",Toast.LENGTH_SHORT).show();
             }
