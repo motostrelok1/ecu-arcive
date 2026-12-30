@@ -1,0 +1,98 @@
+package com.honorassistant.mwwlab;
+import android.Manifest;
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.*;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+public final class MainActivity extends Activity {
+    static volatile boolean visible;
+    private final Handler h=new Handler(Looper.getMainLooper());
+    private TextView status,model;
+    private Button importButton,alisa,jarvis,stop;
+    private boolean pendingAlisa;
+    private final Runnable tick=new Runnable(){public void run(){refresh();h.postDelayed(this,500);}};
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(22,24,22,16);
+        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.1.0");title.setTextSize(24);outer.addView(title);
+        TextView info=new TextView(this);info.setText("Тест только активации. Звук не сохраняется. Остановите старый Audio Lab перед запуском.");
+        info.setTextSize(15);outer.addView(info);
+        model=new TextView(this);outer.addView(model);
+        importButton=button(outer,"Импорт модели «Алиса» (.tflite)",()-> {
+            new android.app.AlertDialog.Builder(this).setTitle("Локальная модель").setMessage(
+                "Импортируйте известный файл alisa_mww.tflite только при наличии права использовать его. В APK русские веса не включены. Модель останется в приватной памяти приложения.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->{
+                    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,11);
+                }).show();
+        });
+        alisa=button(outer,"Слушать «Алиса»",()->start(true));
+        jarvis=button(outer,"Контроль: Hey Jarvis",()->start(false));
+        stop=button(outer,"Стоп",()->{WakeService s=WakeService.instance;if(s!=null)s.requestStop();});
+        LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);outer.addView(actions);
+        button(actions,"Копировать",()->{
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Wake Lab",WakeService.report()));
+            Toast.makeText(this,"Отчёт скопирован",Toast.LENGTH_SHORT).show();
+        });
+        button(actions,"TXT",()->{
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.putExtra(Intent.EXTRA_TITLE,"HonorWakeLab-report.txt");startActivityForResult(i,12);
+        });
+        status=new TextView(this);status.setTextSize(14);status.setTextIsSelectable(true);
+        ScrollView scroll=new ScrollView(this);scroll.addView(status);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(outer);refresh();
+    }
+    private Button button(LinearLayout v,String label,Runnable run){Button b=new Button(this);b.setText(label);b.setOnClickListener(x->run.run());v.addView(b);return b;}
+    @Override protected void onResume(){super.onResume();visible=true;h.removeCallbacks(tick);tick.run();}
+    @Override protected void onPause(){visible=false;h.removeCallbacks(tick);super.onPause();}
+    private void refresh(){
+        boolean exists=ModelSpec.local(this).isFile(),busy=WakeService.instance!=null;
+        model.setText(exists?"Алиса: локальная модель импортирована":"Алиса: модель ещё не импортирована");
+        importButton.setEnabled(!busy);alisa.setEnabled(exists&&!busy);jarvis.setEnabled(!busy);stop.setEnabled(busy);
+        status.setText(WakeService.report());
+    }
+    private void start(boolean a){
+        pendingAlisa=a;
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},21);return;
+        }
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);return;
+        }
+        launch(a);
+    }
+    private void launch(boolean a){
+        if(!visible||WakeService.instance!=null)return;
+        Intent i=new Intent(this,WakeService.class).putExtra("alisa",a);
+        try{startForegroundService(i);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grant){
+        super.onRequestPermissionsResult(req,p,grant);
+        if(req==21&&grant.length>0&&grant[0]==PackageManager.PERMISSION_GRANTED)start(pendingAlisa);
+        if(req==22)launch(pendingAlisa);
+    }
+    @Override protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        try {
+            if(req==11){
+                if(WakeService.instance!=null)throw new IllegalStateException("Остановите тест");
+                ModelSpec.importAlisa(this,getContentResolver().openInputStream(data.getData()));
+                Toast.makeText(this,"Модель проверена по SHA256",Toast.LENGTH_LONG).show();
+            }else if(req==12){
+                try(OutputStream o=getContentResolver().openOutputStream(data.getData(),"wt")){
+                    if(o==null)throw new java.io.IOException("Файл недоступен");
+                    o.write(WakeService.report().getBytes(StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this,"Отчёт сохранён",Toast.LENGTH_SHORT).show();
+            }
+        }catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+        refresh();
+    }
+}
