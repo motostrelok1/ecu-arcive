@@ -29,6 +29,9 @@ public final class WakeService extends Service {
     private volatile String cpuMask="—";
     private PowerManager power;
     private PowerManager.WakeLock lock;
+    volatile Trials trials;
+    volatile boolean ready;
+    private int pct,size;
     private final Metrics metrics=new Metrics();
     private volatile Thread capture;
     static final String[] MODES={"UI","HOME","SCREEN_OFF"};
@@ -77,6 +80,7 @@ public final class WakeService extends Service {
             .setContentIntent(pi).setOngoing(true).addAction(new Notification.Action.Builder(null,"Стоп",end).build()).build();
         if(Build.VERSION.SDK_INT>=29)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);else startForeground(1,n);
         boolean alisa=i.getBooleanExtra("alisa",false);
+        pct=i.getIntExtra("pct",90);size=i.getIntExtra("size",10);
         Thread t=new Thread(()->runTest(alisa),"mww-decode");t.start();
         return START_NOT_STICKY;
     }
@@ -116,6 +120,7 @@ public final class WakeService extends Service {
             cpuMask=readCpuMask();
             lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"HonorWakeLab:probe");lock.acquire(MAX_SESSION_MS+30000);wakeHeld=lock.isHeld();
             ModelSpec spec=ModelSpec.load(this,useAlisa);name=spec.name;sha=spec.sha;
+            if(useAlisa)trials=new Trials(pct,size);
             long t0=SystemClock.elapsedRealtime();detector=new Detector(spec);initMs=SystemClock.elapsedRealtime()-t0;
             int min=AudioRecord.getMinBufferSize(RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new IllegalStateException("Invalid input buffer size "+min);
@@ -142,21 +147,29 @@ public final class WakeService extends Service {
                 if(p==null){workerNs=Debug.threadCpuTimeNanos()-cpu0;continue;}
                 if(p.epoch!=epoch.get()){metrics.drop(p);continue;}
                 if(p.epoch!=decoderEpoch||(expected!=-1&&p.index!=expected)){
-                    detector.close();detector=new Detector(spec);metrics.reset();decoderEpoch=p.epoch;
+                    detector.close();detector=new Detector(spec);metrics.reset();if(trials!=null)trials.reset();decoderEpoch=p.epoch;
                 }
                 expected=p.index+1;
                 long decodeAt=SystemClock.elapsedRealtime(),before=detector.inferences;
-                boolean hit1=detector.feed(p.pcm,0,p.index*20+10);
-                double score1=detector.average;
-                boolean hit2=detector.feed(p.pcm,160,p.index*20+20);
-                double score2=detector.average;
+                boolean hit=false;
+                double packetPeak=0;
+                for(int offset=0;offset<320;offset+=160){
+                    long t=p.index*20+10+offset/16;
+                    long prev=detector.inferences;
+                    boolean detected=detector.feed(p.pcm,offset,t);
+                    if(detector.inferences==prev)continue;
+                    if(p.epoch!=epoch.get()||!running.get()){metrics.stale();break;}
+                    if(trials!=null)detected=trials.evaluate(detector.current,t,p.at-10+offset/16,p.mode);
+                    double avg=trials==null?detector.average:trials.gates[5].average;
+                    packetPeak=Math.max(packetPeak,avg);
+                    hit|=detected;
+                    ready=true;
+                }
                 long millis=SystemClock.elapsedRealtime()-decodeAt;
-                metrics.tick(p,decodeAt-p.at,millis,detector.inferences-before,Math.max(score1,score2));
-                if(hit1||hit2){
-                    if(p.epoch==epoch.get()&&running.get()){
-                        metrics.hit(p,SystemClock.elapsedRealtime()-start,hit1?score1:score2);
-                        if(tone!=null)tone.startTone(ToneGenerator.TONE_PROP_BEEP,110);
-                    }else metrics.stale();
+                metrics.tick(p,decodeAt-p.at,millis,detector.inferences-before,packetPeak);
+                if(hit&&running.get()){
+                    metrics.hit(p,SystemClock.elapsedRealtime()-start,packetPeak);
+                    if(tone!=null)tone.startTone(ToneGenerator.TONE_PROP_BEEP,110);
                 }
                 workerNs=Debug.threadCpuTimeNanos()-cpu0;
                 if(decodeAt-lastResource>=5000){
@@ -169,6 +182,7 @@ public final class WakeService extends Service {
             }
         }catch(Throwable e){error=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally {
+            ready=false;if(trials!=null)trials.stop();
             running.set(false);
             if(r!=null)try{r.stop();}catch(Exception ignored){}
             Thread c=capture;if(c!=null){try{c.join(1500);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}}
@@ -193,7 +207,8 @@ public final class WakeService extends Service {
         long end=finish==0?SystemClock.elapsedRealtime():finish,elapsed=Math.max(1,end-start);
         synchronized(metrics){
             StringBuilder b=new StringBuilder();
-            b.append("Honor Wake Lab 0.1.0\n").append(running.get()?"СЛУШАЕТ (или инициализируется)":"ОСТАНОВЛЕНО").append("\nMODEL=").append(name).append("\nSHA256=").append(sha)
+            if(trials!=null)b.append(trials.report());
+            b.append("Honor Wake Lab 0.2.0\n").append(running.get()?"СЛУШАЕТ (или инициализируется)":"ОСТАНОВЛЕНО").append("\nMODEL=").append(name).append("\nSHA256=").append(sha)
                 .append("\nPCM=16000 mono PCM16 20ms • frontend 10ms • CPU threads 1")
                 .append("\nAEC=").append(aec).append("; BUFFER_BYTES=").append(audioBuffer)
                 .append("\nUPTIME_S=").append(elapsed/1000).append("; MODE=").append(MODES[mode()])

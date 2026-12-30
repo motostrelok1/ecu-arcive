@@ -14,6 +14,9 @@ public final class MainActivity extends Activity {
     static volatile boolean visible;
     private final Handler h=new Handler(Looper.getMainLooper());
     private TextView status,model;
+    private Button positive,negative,settings;
+    private TextView prompt;
+    private int pct=90,size=10;
     private Button importButton,alisa,jarvis,stop;
     private boolean pendingAlisa, pendingStart, resumed, askedNotifications;
     private String startError;
@@ -25,7 +28,7 @@ public final class MainActivity extends Activity {
         b.putBoolean("askedNotifications",askedNotifications);
         super.onSaveInstanceState(b);
     }
-    private final Runnable tick=new Runnable(){public void run(){refresh();h.postDelayed(this,500);}};
+    private final Runnable tick=new Runnable(){public void run(){refresh();h.postDelayed(this,200);}};
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         if(b!=null){
@@ -35,7 +38,8 @@ public final class MainActivity extends Activity {
         }
         LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(22,24,22,16);
-        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.1.0 · исправление запуска");title.setTextSize(24);outer.addView(title);
+        pct=getPreferences(0).getInt("pct",90);size=getPreferences(0).getInt("size",10);
+        TextView title=new TextView(this);title.setText("Honor Wake Lab 0.2.0");title.setTextSize(24);outer.addView(title);
         TextView info=new TextView(this);info.setText("Тест только активации. Звук не сохраняется. Остановите старый Audio Lab перед запуском.");
         info.setTextSize(15);outer.addView(info);
         model=new TextView(this);outer.addView(model);
@@ -46,10 +50,28 @@ public final class MainActivity extends Activity {
                     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,11);
                 }).show();
         });
-        alisa=button(outer,"Слушать «Алиса»",()->start(true));
-        jarvis=button(outer,"Контроль: Hey Jarvis",()->start(false));
-        stop=button(outer,"Стоп",()->{WakeService s=WakeService.instance;if(s!=null)s.requestStop();});
+        LinearLayout launch=new LinearLayout(this);outer.addView(launch);
+        alisa=button(launch,"Слушать Алису",()->start(true));
+        jarvis=button(launch,"Hey Jarvis",()->start(false));
+        settings=button(outer,"",()->{
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+            NumberPicker a=new NumberPicker(this),w=new NumberPicker(this);
+            a.setMinValue(50);a.setMaxValue(99);a.setValue(pct);
+            w.setMinValue(1);w.setMaxValue(20);w.setValue(size);
+            LinearLayout picks=new LinearLayout(this);picks.setGravity(android.view.Gravity.CENTER);
+            picks.addView(a);picks.addView(w);panel.addView(picks);
+            new android.app.AlertDialog.Builder(this).setTitle("F • порог (%) и окно").setMessage("Слева порог, справа число оценок. Профили A–E сохраняются.")
+                .setView(panel).setNegativeButton("Отмена",null).setPositiveButton("Готово",(dialog,which)->{
+                    a.clearFocus();w.clearFocus();pct=a.getValue();size=w.getValue();
+                    getPreferences(0).edit().putInt("pct",pct).putInt("size",size).apply();refresh();
+                }).show();
+        });
+        LinearLayout tests=new LinearLayout(this);outer.addView(tests);
+        positive=button(tests,"Команды",()->series(0));
+        negative=button(tests,"Похожие слова",()->series(1));
+        prompt=new TextView(this);prompt.setTextSize(19);prompt.setTypeface(null,1);outer.addView(prompt);
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);outer.addView(actions);
+        stop=button(actions,"Стоп",()->{WakeService s=WakeService.instance;if(s!=null)s.requestStop();});
         button(actions,"Копировать",()->{
             ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Wake Lab",report()));
             Toast.makeText(this,"Отчёт скопирован",Toast.LENGTH_SHORT).show();
@@ -65,10 +87,26 @@ public final class MainActivity extends Activity {
     private Button button(LinearLayout v,String label,Runnable run){Button b=new Button(this);b.setText(label);b.setOnClickListener(x->run.run());v.addView(b);return b;}
     @Override protected void onResume(){super.onResume();visible=true;resumed=true;resumeStart();h.removeCallbacks(tick);tick.run();}
     @Override protected void onPause(){visible=false;resumed=false;h.removeCallbacks(tick);super.onPause();}
+    private void series(int type){
+        WakeService s=WakeService.instance;
+        if(s!=null&&s.ready&&s.trials!=null)s.trials.start(type,SystemClock.elapsedRealtime());
+        refresh();
+    }
     private void refresh(){
         boolean exists=ModelSpec.local(this).isFile(),busy=WakeService.instance!=null;
         model.setText(exists?"Алиса: локальная модель импортирована":"Алиса: модель ещё не импортирована");
         importButton.setEnabled(!busy&&!pendingStart);alisa.setEnabled(exists&&!busy&&!pendingStart);jarvis.setEnabled(!busy&&!pendingStart);stop.setEnabled(busy);
+        WakeService s=WakeService.instance;
+        Trials t=s==null?null:s.trials;
+        boolean live=t!=null&&s.ready, guided=live&&t.active();
+        positive.setEnabled(live&&!guided);negative.setEnabled(live&&!guided);
+        prompt.setKeepScreenOn(guided);
+        prompt.setText(live?t.prompt(SystemClock.elapsedRealtime()):"");
+        settings.setEnabled(!busy&&!pendingStart);
+        settings.setText("Сигнал F • "+pct+"% • окно "+size);
+        settings.setVisibility(busy?View.GONE:View.VISIBLE);
+        importButton.setVisibility(busy?View.GONE:View.VISIBLE);
+        alisa.setVisibility(busy?View.GONE:View.VISIBLE);jarvis.setVisibility(busy?View.GONE:View.VISIBLE);
         status.setText(report());
     }
     private void start(boolean a){
@@ -90,7 +128,7 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);return;
         }
         pendingStart=false;startError=null;
-        Intent i=new Intent(this,WakeService.class).putExtra("alisa",pendingAlisa);
+        Intent i=new Intent(this,WakeService.class).putExtra("alisa",pendingAlisa).putExtra("pct",pct).putExtra("size",size);
         try{startForegroundService(i);}catch(RuntimeException e){fail("Ошибка запуска микрофона: "+e);}
     }
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grant){

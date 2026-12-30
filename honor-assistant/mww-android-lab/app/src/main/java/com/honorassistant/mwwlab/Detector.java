@@ -6,7 +6,7 @@ final class Detector implements AutoCloseable {
     private final ByteBuffer model,input,output;
     private final Interpreter interpreter;
     private final NativeFrontend frontend;
-    private final Gate gate;
+    private final Gate gate; double current;
     private final int stride;
     private final float inScale,outScale;
     private final int inZero,outZero;
@@ -50,7 +50,7 @@ final class Detector implements AutoCloseable {
         interpreter.run(input,output);input.clear();
         int raw=unsigned?output.get(0)&255:output.get(0);
         double p=(raw-outZero)*(double)outScale;
-        inferences++;peakProbability=Math.max(peakProbability,p);
+        current=p;inferences++;peakProbability=Math.max(peakProbability,p);
         boolean hit=gate.update(p,audioMs);average=gate.average;peakWindow=gate.peak;
         return hit;
     }
