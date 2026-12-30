@@ -14,3 +14,8 @@
 
 ## Результат CI 0.5.0
 Все 5 имён есть в словаре модели (Гига Ёж — с ё). Linux Vosk 0.3.45: каждый grammar decoder и 1 с синтетической тишины — успешно. Android Vosk AAR 0.3.47 + Supertonic APK собран, JUnit прошёл. [CI](https://github.com/motostrelok1/ecu-arcive/actions/runs/52358727562), [APK ZIP](https://github.com/motostrelok1/ecu-arcive/actions/runs/52358727562/artifacts/18077660926). На Honor ещё не измерены hit/FRR/FAR/latency. Следующий этап — аппаратная проверка. SHA модели и ограничения зафиксированы в STATUS.md.
+
+
+## 30.12.2026 — оптимизация постоянной активации после 0.7.5
+
+Имя окончательно выбрано «Алиса» для каждой команды и barge-in. Рабочий full-vocab Vosk с FAST_PREFIX не успевает в SCREEN_OFF: 659/2002 decoded, 1326 dropped (66,2%). Следующий этап и исследование соседнего ECU Motors, WakeNet на ESP32-C3, microWakeWord и отдельного русского KWS с контролем точности — [VOICE_CORE_OPTIMIZATION_076](VOICE_CORE_OPTIMIZATION_076.md). Предпочтение компактному потоковому классификатору как целевой архитектуре, без обещания готовых русских весов, сохранение Vosk baseline. Сервер ECU Windows не является вычислением на MCU, исходники прошивки отсутствуют; ESP-SR binaries не переносим на Honor. Сначала A/B, далее backend C и сравнительный аппаратный тест.
